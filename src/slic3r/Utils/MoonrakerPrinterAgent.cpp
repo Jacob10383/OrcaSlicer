@@ -696,6 +696,13 @@ void MoonrakerPrinterAgent::build_ams_payload(int ams_count, int max_lane_index,
                 tray_exist_bits |= (1 << slot_index);
 
                 add_loaded_tray(tray_json, *tray);
+                // A spool that resolved to no preset (the printer cannot name it, or no preset
+                // of its type is installed) gives the project no filament, so the sync keeps
+                // the project filament in that position as it does for an empty slot. The
+                // tray still exists, so the mapping dialog shows it in its colour.
+                if (tray->tray_info_idx.empty()) {
+                    tray_json["tray_slot_placeholder"] = "1";
+                }
             } else {
                 tray_json["tray_info_idx"] = "";
                 tray_json["tray_type"] = "";
