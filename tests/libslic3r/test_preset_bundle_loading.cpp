@@ -5963,6 +5963,21 @@ TEST_CASE("Syncing the AMS keeps a slot's user preset for the tray's filament", 
         REQUIRE(bundle.sync_ams_list(unknowns, true, maps, true, merge_info) == 2);
         CHECK(bundle.filament_presets == std::vector<std::string>{"System PETG", "My PLA"});
     }
+
+    // A tray that names a preset exactly was set on the printer, so it replaces the slot's user
+    // preset even when both carry the same filament_id. A tray reporting only the filament_id
+    // still keeps its slot's user preset, even when another tray names that filament's preset.
+    SECTION("trays naming a preset exactly beside a tray reporting its filament_id") {
+        add_filament("My Other PLA", "System PLA", "GFA00", false);
+        bundle.set_num_filaments(3u, std::string("#111111"));
+        bundle.filament_presets = {"My PLA", "My PLA", "My PLA"};
+        add_tray(0, "My Other PLA", "PLA", "#FF0000");
+        add_tray(1, "System PLA", "PLA", "#00FF00");
+        add_tray(2, "GFA00", "PLA", "#0000FF");
+        std::map<int, AMSMapInfo> maps;
+        REQUIRE(bundle.sync_ams_list(unknowns, false, maps, true, merge_info) == 3);
+        CHECK(bundle.filament_presets == std::vector<std::string>{"My Other PLA", "System PLA", "My PLA"});
+    }
 }
 
 // A spool the printer cannot name is published as a tray that exists, shows its colour, and is

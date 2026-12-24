@@ -117,7 +117,7 @@ protected:
         std::vector<std::string> tray_colors; // Optional: every color of a multi-color spool, in order (same formats).
                                               // Used when it holds two or more; otherwise tray_color is the only one.
         bool        colors_gradient = false;  // With tray_colors: blend them as a gradient instead of drawing segments
-        std::string tray_info_idx;       // Filament ID (optional)
+        std::string tray_info_idx;       // Filament ID or exact preset name (optional)
         int         bed_temp = 0;        // Optional
         int         nozzle_temp = 0;     // Optional
     };
@@ -132,6 +132,9 @@ protected:
     // A printer that accepts uploads without implementing the directory listing cannot
     // report free space, and must not be published as having no storage at all.
     virtual bool queries_free_space() const { return true; }
+
+    bool fetch_box_filament_info();
+    bool fetch_standard_filament_info();
 
     // Methods that derived classes may need to override or access
     virtual bool init_device_info(const std::string& dev_id, const std::string& dev_ip, const std::string& username, const std::string& password, bool use_ssl, const std::string& port);

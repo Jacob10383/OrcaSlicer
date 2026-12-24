@@ -18,14 +18,16 @@ class Http;
 // Moonraker is the JSON / WebSocket gateway that ships in front of Klipper
 // (and on Klipper-API-compatible firmwares like the Prusa-Firmware-Buddy
 // Buddy-Klipper fork). REST shape differs from OctoPrint: distinct paths,
-// JSON body for print/start, {"result":...}/{"error":...} envelope (except the
-// upload reply, which is a bare object).
+// JSON body for print/start. Upload returns a bare object; other endpoints use
+// the {"result":...}/{"error":...} envelope.
 //
 // Endpoints used:
 //   GET  /server/info                      -- connection test, reads klippy_state
 //   POST /server/files/upload (multipart)  -- upload gcode (form fields: file, root, print,
 //                                             plateindex)
 //   POST /printer/print/start (json)       -- filename and optional 1-based plateindex for 3MF
+//   GET  /printer/objects/query?box        -- Box mapping capability and slots
+//   POST /printer/gcode/script (json)      -- BOX_PRINT_INFO / BOX_PRINT_START
 //
 // Auth: Send X-Api-Key when `printhost_apikey` is non-empty. Without a key,
 // requests rely on Moonraker's `[authorization] trusted_clients`; `force_logins`
@@ -50,6 +52,9 @@ public:
     bool get_storage(wxArrayString &storage_path, wxArrayString &storage_name) const override;
     const std::string& get_apikey() const { return m_apikey; }
     const std::string& get_cafile() const { return m_cafile; }
+    // Authenticated request to this host. Box print mapping uses it for its JSON calls.
+    Http request(const std::string& path, bool post) const;
+    using PrintHost::format_error;
 
 protected:
     std::string m_host;
@@ -59,7 +64,6 @@ protected:
 
     void set_auth(Http &http) const;
     std::string make_url(const std::string &path) const;
-    bool start_print(wxString &error_msg, const std::string &filename, const std::string &plateindex) const;
 };
 
 }

@@ -7,6 +7,8 @@ add_executable(${_TEST_NAME}_tests
     test_cloud_delete_queue.cpp
     test_config_value_formatter.cpp
     test_creality_cfs_match.cpp
+    test_box_filament_sync.cpp
+    test_box_print_mapping.cpp
     test_creality_print.cpp
     test_dev_mapping.cpp
     test_dev_extruder_system.cpp

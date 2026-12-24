@@ -4783,6 +4783,7 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
     std::vector<std::string> ams_filament_colors;
     std::vector<std::string> ams_filament_color_types;
     std::vector<AMSMapInfo>  ams_array_maps;
+    std::set<size_t>         named_trays; // ams_filament_presets indices a tray named exactly, not by filament_id
     ams_multi_color_filment.clear();
     BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(": filament_ams_list size: %1%") % filament_ams_list.size();
     struct AmsInfo
@@ -4794,6 +4795,7 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
         std::string filament_color_type = "";
         std::string filament_preset = "";
         std::vector<std::string> mutli_filament_color;
+        bool preset_named{false}; // the tray named filament_preset exactly
     };
     auto is_double_extruder = get_printer_extruder_count() == 2;
     std::vector<AmsInfo> ams_infos;
@@ -4845,10 +4847,20 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
         }
         bool has_type = false;
         auto filament_type = ams.opt_string("filament_type", 0u);
-        auto iter = std::find_if(filaments.begin(), filaments.end(), [this, &filament_id, &has_type, filament_type](auto &f) {
-            has_type |= f.config.opt_string("filament_type", 0u) == filament_type;
-            return f.is_compatible && filaments.get_preset_base(f) == &f && f.filament_id == filament_id; });
-        warn_ambiguous_filament_id_match(filaments, iter, filament_id);
+        // Newer agents may provide an exact preset name. Resolve that first,
+        // then preserve the established filament-id path for every legacy agent.
+        auto iter = std::find_if(filaments.begin(), filaments.end(), [&filament_id](auto &f) {
+            return f.is_visible && f.is_compatible && f.name == filament_id;
+        });
+        if (iter != filaments.end()) {
+            named_trays.insert(ams_filament_presets.size());
+        } else {
+            iter = std::find_if(filaments.begin(), filaments.end(), [this, &filament_id, &has_type, filament_type](auto &f) {
+                has_type |= f.config.opt_string("filament_type", 0u) == filament_type;
+                return f.is_compatible && filaments.get_preset_base(f) == &f && f.filament_id == filament_id;
+            });
+            warn_ambiguous_filament_id_match(filaments, iter, filament_id);
+        }
         if (iter == filaments.end()) {
             BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(": filament_id %1% not found or system or compatible") % filament_id;
             if (!filament_type.empty()) {
@@ -4987,8 +4999,10 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
 
     // A slot whose current preset is a compatible user preset for the filament the sync picked keeps
     // that preset and its overrides, so the sync updates the tray metadata only. User presets carry
-    // their system parent's filament_id.
-    auto synced_preset_name = [this](const std::string &current_name, const std::string &ams_name) -> std::string {
+    // their system parent's filament_id. A preset the tray named exactly always wins.
+    auto synced_preset_name = [this](const std::string &current_name, const std::string &ams_name, bool named) -> std::string {
+        if (named)
+            return ams_name;
         const Preset *current = filaments.find_preset(current_name, false);
         const Preset *synced  = filaments.find_preset(ams_name, false);
         return current && synced && !current->is_system && current->is_compatible &&
@@ -5107,7 +5121,7 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
                 if (valid_index >= 0 && valid_index < ams_filament_presets.size()) {
                     exist_colors[i]           = ams_filament_colors[valid_index];
                     exist_color_types[i]      = ams_filament_color_types[valid_index];
-                    exist_filament_presets[i] = synced_preset_name(exist_filament_presets[i], ams_filament_presets[valid_index]);
+                    exist_filament_presets[i] = synced_preset_name(exist_filament_presets[i], ams_filament_presets[valid_index], named_trays.count(valid_index) > 0);
                     exist_multi_color_filment[i] = ams_multi_color_filment[valid_index];
                 } else {
                     BOOST_LOG_TRIVIAL(error) << __FUNCTION__ << "check error: array bound (mapping exist)";
@@ -5121,6 +5135,7 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
                     continue;
                 }
                 ams_infos[i].filament_preset = ams_filament_presets[i];
+                ams_infos[i].preset_named    = named_trays.count(i) > 0;
                 ams_infos[i].mutli_filament_color = ams_multi_color_filment[i];
                 if (!ams_infos[i].is_map) {
                     need_append_colors.emplace_back(ams_infos[i]);
@@ -5150,9 +5165,9 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
         if (need_append_colors.size() > 0 && enable_append) {
             BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << "need_append_colors.size() > 0 && enable_append";
             // A slot that kept a user preset for the tray's filament counts as that filament too.
-            auto get_idx_in_array = [&synced_preset_name](std::vector<std::string> &presets, std::vector<std::string> &colors, const std::string &preset, const std::string &color) -> int {
+            auto get_idx_in_array = [&synced_preset_name](std::vector<std::string> &presets, std::vector<std::string> &colors, const AmsInfo &tray) -> int {
                 for (size_t i = 0; i < presets.size(); i++) {
-                    if (synced_preset_name(presets[i], preset) == presets[i] && colors[i] == color) {
+                    if (synced_preset_name(presets[i], tray.filament_preset, tray.preset_named) == presets[i] && colors[i] == tray.filament_color) {
                         return i;
                     }
                 }
@@ -5162,7 +5177,7 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
                 if (exist_filament_presets.size() >= MAXIMUM_AMS_SYNC_FILAMENT_NUMBER){
                     break;
                 }
-                auto idx = get_idx_in_array(exist_filament_presets, exist_colors, need_append_colors[i].filament_preset, need_append_colors[i].filament_color);
+                auto idx = get_idx_in_array(exist_filament_presets, exist_colors, need_append_colors[i]);
                 if (idx >= 0) {
                     continue;
                 }
@@ -5206,7 +5221,7 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
                     // exist_presets[i] is the current preset for this slot; keep it when it is a user
                     // preset for the same filament.
                     result_presets.push_back(i < exist_presets.size()
-                                                 ? synced_preset_name(exist_presets[i], ams_filament_presets[i])
+                                                 ? synced_preset_name(exist_presets[i], ams_filament_presets[i], named_trays.count(i) > 0)
                                                  : ams_filament_presets[i]);
                     result_multi_colors.push_back(
                         i < ams_multi_color_filment.size() ? ams_multi_color_filment[i]
@@ -5244,7 +5259,7 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
             // Empty trays are left out of ams_filament_presets, so slot i may now hold a later tray.
             // That is harmless here: a slot only keeps its preset when it is for the same filament.
             for (size_t i = 0; i < std::min(ams_filament_presets.size(), this->filament_presets.size()); i++)
-                ams_filament_presets[i] = synced_preset_name(this->filament_presets[i], ams_filament_presets[i]);
+                ams_filament_presets[i] = synced_preset_name(this->filament_presets[i], ams_filament_presets[i], named_trays.count(i) > 0);
             this->filament_presets = ams_filament_presets;
             filament_map->values.resize(ams_filament_colors.size(), 1);
             filament_volume_map->values.resize(ams_filament_colors.size(), static_cast<int>(NozzleVolumeType::nvtStandard));
