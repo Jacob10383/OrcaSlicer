@@ -25,7 +25,7 @@ class Http;
 //   GET  /server/info                      -- connection test, reads klippy_state
 //   POST /server/files/upload (multipart)  -- upload gcode (form fields: file, root, print,
 //                                             plateindex)
-//   POST /printer/print/start (json)       -- ordinary printing
+//   POST /printer/print/start (json)       -- filename and optional 1-based plateindex for 3MF
 //   GET  /printer/objects/query?box        -- Box mapping capability and slots
 //   POST /printer/gcode/script (json)      -- BOX_PRINT_INFO / BOX_PRINT_START
 //
@@ -54,6 +54,7 @@ public:
     const std::string& get_cafile() const { return m_cafile; }
     // Authenticated request to this host. Box print mapping uses it for its JSON calls.
     Http request(const std::string& path, bool post) const;
+    using PrintHost::format_error;
 
 protected:
     std::string m_host;

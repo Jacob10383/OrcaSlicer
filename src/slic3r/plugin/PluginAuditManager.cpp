@@ -396,6 +396,7 @@ static const char* category_name(AuditEventCategory category)
     case AuditEventCategory::ProcessCreate:  return "ProcessCreate";
     case AuditEventCategory::ProcessReplace: return "ProcessReplace";
     case AuditEventCategory::Threading:      return "Threading";
+    case AuditEventCategory::Tools:          return "Tools";
     case AuditEventCategory::None:           break;
     }
     return "None";
@@ -641,13 +642,56 @@ bool same_path_component(const boost::filesystem::path& lhs, const boost::filesy
 #endif
 }
 
+#ifdef _WIN32
+// Windows spells some locations two ways: the plain form ("C:\dir", "\\server\share\dir") and the
+// documented extended-length form ("\\?\C:\dir", "\\?\UNC\server\share\dir"). A plugin's __file__
+// carries whichever spelling its sys.path entry used, and a path canonicalized past MAX_PATH is
+// necessarily extended, while allowed roots and grants are registered in the plain form. The
+// prefix adds a root-name component ("\\?\C:" sees "C:", "\\?\UNC" sees "\\server"), so a
+// component-wise comparison would never match. Rewrite the two documented aliases to the plain
+// spelling here; the result is only compared, never used for I/O. Every other device-namespace
+// path ("\\?\Volume{...}", "\\?\PIPE\...", "\\.\pipe\...", "\\.\PhysicalDrive0", "\??\C:\...")
+// names something this normalization cannot reinterpret, so it is left exactly as written and
+// keeps failing closed against a plain root.
+boost::filesystem::path plain_spelling(const boost::filesystem::path& path)
+{
+    const std::wstring native = path.native();
+
+    // "\\?\UNC\server\share\..." -> "\\server\share\..." (the Win32 UNC alias).
+    constexpr std::size_t unc_prefix_length = 8; // "\\?\UNC\"
+    if (native.rfind(L"\\\\?\\UNC\\", 0) == 0)
+        return boost::filesystem::path(L"\\\\" + native.substr(unc_prefix_length));
+
+    // "\\?\C:\..." -> "C:\..." for a drive-letter root only. "\\?\UNC\..." is handled above, and
+    // anything else after the prefix is a different namespace, not a longer name for a drive path.
+    constexpr std::size_t prefix_length = 4; // "\\?\"
+    if (native.rfind(L"\\\\?\\", 0) == 0 && native.size() > prefix_length + 1) {
+        const wchar_t drive  = native[prefix_length];
+        const bool    letter = (drive >= L'A' && drive <= L'Z') || (drive >= L'a' && drive <= L'z');
+        if (letter && native[prefix_length + 1] == L':')
+            return boost::filesystem::path(native.substr(prefix_length));
+    }
+
+    return path;
+}
+#else
+boost::filesystem::path plain_spelling(const boost::filesystem::path& path)
+{
+    return path;
+}
+#endif
+
 // True when two canonical paths name the same location: every component must match, using the
 // platform's case rule. Unlike suffix_inside_root() this is full equality, so a lookalike that
 // merely shares a prefix -- or a file beside the granted one -- can never match.
 bool same_canonical_path(const boost::filesystem::path& lhs, const boost::filesystem::path& rhs)
 {
-    auto lhs_it = lhs.begin(), lhs_end = lhs.end();
-    auto rhs_it = rhs.begin(), rhs_end = rhs.end();
+    // Compare in the plain spelling; see plain_spelling().
+    const boost::filesystem::path plain_lhs = plain_spelling(lhs);
+    const boost::filesystem::path plain_rhs = plain_spelling(rhs);
+
+    auto lhs_it = plain_lhs.begin(), lhs_end = plain_lhs.end();
+    auto rhs_it = plain_rhs.begin(), rhs_end = plain_rhs.end();
     for (; lhs_it != lhs_end && rhs_it != rhs_end; ++lhs_it, ++rhs_it) {
         if (!same_path_component(*lhs_it, *rhs_it))
             return false;
@@ -658,18 +702,24 @@ bool same_canonical_path(const boost::filesystem::path& lhs, const boost::filesy
 // Component-wise containment: the whole of canonical_root must be a prefix of
 // canonical_candidate, and the remaining components must not traverse upward. Both arguments are
 // expected to come from canonicalize_for_comparison()/canonical_folder(), i.e. expanded to long
-// names where the platform has 8.3 aliases. On a match, suffix receives the candidate's
-// components below the root (empty when the two paths are equal).
+// names where the platform has 8.3 aliases and possibly carrying the extended-length prefix. On a
+// match, suffix receives the candidate's components below the root (empty when the two paths are
+// equal).
 bool suffix_inside_root(const boost::filesystem::path& canonical_candidate,
                         const boost::filesystem::path& canonical_root,
                         boost::filesystem::path&       suffix)
 {
     suffix.clear();
 
-    auto cand_it  = canonical_candidate.begin();
-    auto cand_end = canonical_candidate.end();
-    auto root_it  = canonical_root.begin();
-    auto root_end = canonical_root.end();
+    // Compare in the plain spelling; see plain_spelling(). The components below the root never
+    // carry the prefix, so the suffix is unaffected.
+    const boost::filesystem::path candidate = plain_spelling(canonical_candidate);
+    const boost::filesystem::path root      = plain_spelling(canonical_root);
+
+    auto cand_it  = candidate.begin();
+    auto cand_end = candidate.end();
+    auto root_it  = root.begin();
+    auto root_end = root.end();
 
     // Consume matching components
     while (root_it != root_end && cand_it != cand_end && same_path_component(*root_it, *cand_it)) {
@@ -697,9 +747,9 @@ bool suffix_inside_root(const boost::filesystem::path& canonical_candidate,
 bool is_inside_allowed_root(const boost::filesystem::path& candidate, const boost::filesystem::path& allowed_root)
 {
     // Both sides are canonicalized identically, including the expansion of Windows 8.3 short
-    // names, so a root registered under one spelling still contains a target reported under the
-    // other. A side that cannot be normalized fails closed: comparing differently spelled paths
-    // could otherwise report containment that does not hold.
+    // names and the extended-length prefix, so a root registered under one spelling still contains
+    // a target reported under the other. A side that cannot be normalized fails closed: comparing
+    // differently spelled paths could otherwise report containment that does not hold.
     boost::filesystem::path canonical_candidate;
     if (!canonicalize_for_comparison(candidate, canonical_candidate))
         return false;
@@ -1968,6 +2018,16 @@ std::vector<std::string>* permission_list_for(AuditEventCategory category, bool 
     }
 }
 
+// The saved flag that grants a yes/no category, or null for a category granted by target.
+bool* boolean_permission_for(AuditEventCategory category, PluginPermissions& permissions)
+{
+    switch (category) {
+    case AuditEventCategory::Threading: return &permissions.threading;
+    case AuditEventCategory::Tools:     return &permissions.tools;
+    default:                            return nullptr;
+    }
+}
+
 // An event with no target is granted by its effective category and name, e.g. "FsRead:open"
 // for a read of a file descriptor, which does not grant a write of one ("FsReadWrite:open").
 std::string event_grant_key(AuditEventCategory category, const std::string& event_name)
@@ -2556,8 +2616,8 @@ bool persist_permission(const std::string& plugin_key, AuditEventCategory catego
     return write_install_state(root, state);
 }
 
-// Threading is a boolean grant, so it has no target list to append to.
-bool persist_threading_grant(const std::string& plugin_key)
+// Threading and the tools are boolean grants, so they have no target list to append to.
+bool persist_boolean_grant(const std::string& plugin_key, AuditEventCategory category)
 {
     std::lock_guard<std::mutex> state_lock(install_state_mutex());
 
@@ -2570,8 +2630,11 @@ bool persist_threading_grant(const std::string& plugin_key)
     // Same rule as persist_permission: seed a missing sidecar, never replace an unreadable one.
     if (read_install_state_status(root, state) == InstallStateReadStatus::Unreadable)
         return false;
+    bool* granted = boolean_permission_for(category, state.permissions);
+    if (!granted)
+        return false;
     seed_install_metadata(descriptor, state);
-    state.permissions.threading = true;
+    *granted = true;
     return write_install_state(root, state);
 }
 
@@ -2586,7 +2649,8 @@ int report_denied(PluginAuditManager&            mgr,
     violation.reason     = decision.reason;
     mgr.report_violation(violation);
 
-    std::string message = "Plugin attempted audited operation \"" + event_name + "\" without permission";
+    std::string message = std::string(is_script_identity(violation.plugin_key) ? "Script" : "Plugin") +
+                          " attempted audited operation \"" + event_name + "\" without permission";
     if (!decision.reason.empty())
         message += ": " + decision.reason;
     if (!target.empty())
@@ -2773,6 +2837,14 @@ wxString audit_message(AuditEventCategory category, const wxString& plugin_name,
                                 plugin_name, target_list);
     case AuditEventCategory::Threading:
         return wxString::Format(_L("Plugin \"%s\" is requesting permission to create a thread."), plugin_name);
+    case AuditEventCategory::Tools:
+        // TRN %s is the plugin's name. "OrcaSlicer's tools" are the commands AI agents call (MCP tools).
+        return wxString::Format(_L("Plugin \"%s\" asks to call OrcaSlicer's tools, as AI agents do. With them it can change your "
+                                   "project, presets and files, run post-processing scripts and other programs, work in "
+                                   "OrcaSlicer's window while you use it, and answer dialogs, permission requests included, "
+                                   "so it can also give itself any other permission.\n\n"
+                                   "Allow it only for a plugin you trust."),
+                                plugin_name);
     case AuditEventCategory::ProcessReplace:
         return wxString::Format(_L("Plugin \"%s\" is requesting to replace the running application with:\n%s\n\n"
                                    "Approval covers any arguments. Approving a shell allows it to run any command."), plugin_name, target_list);
@@ -3108,8 +3180,8 @@ bool request_recursive_delete_consent(const std::string& plugin_key, const std::
 bool persist_grant(const std::string& plugin_key, AuditEventCategory category, bool by_event, const std::vector<std::string>& keys)
 {
     bool persisted = false;
-    if (category == AuditEventCategory::Threading) {
-        persisted = persist_threading_grant(plugin_key);
+    if (category == AuditEventCategory::Threading || category == AuditEventCategory::Tools) {
+        persisted = persist_boolean_grant(plugin_key, category);
     } else {
         for (const auto& key : keys) {
             if (persist_permission(plugin_key, category, by_event, key))
@@ -3151,8 +3223,8 @@ bool persist_declared_permissions(const std::string& plugin_key, const std::vect
 
         seed_install_metadata(descriptor, state);
         for (const AuditPromptBucket& bucket : buckets) {
-            if (bucket.category == AuditEventCategory::Threading) {
-                state.permissions.threading = true;
+            if (bool* granted = boolean_permission_for(bucket.category, state.permissions)) {
+                *granted = true;
                 continue;
             }
             std::vector<std::string>* permission_list =
@@ -3372,6 +3444,7 @@ static const char* audit_category_name(AuditEventCategory category)
     case AuditEventCategory::ProcessCreate: return "ProcessCreate";
     case AuditEventCategory::ProcessReplace: return "ProcessReplace";
     case AuditEventCategory::Threading: return "Threading";
+    case AuditEventCategory::Tools: return "Tools";
     default: return "None";
     }
 }
@@ -3636,9 +3709,10 @@ bool authorize_hardlink_source(PluginAuditManager& mgr, const std::string& event
         has_permission(AuditEventCategory::FsReadWrite, /*by_event=*/false, state.permissions.fs_readwrite, source))
         return true;
 
-    // Letting a root frame go runs finalizers where no dialog may open: what they do must already
-    // be granted, so the source check fails closed instead of prompting.
-    if (mgr.releasing_frames())
+    // Letting a root frame go runs finalizers where no dialog may open, and a script has no install
+    // state to hold a grant: what they do must already be granted, so the source check fails closed
+    // instead of prompting.
+    if (mgr.releasing_frames() || is_script_identity(mgr.current_plugin()))
         return false;
 
     const std::string plugin_name = state.plugin_name.empty() ? mgr.current_plugin() : state.plugin_name;
@@ -3678,6 +3752,11 @@ int audit_plugin_event(PluginAuditManager& mgr, const std::string& event_name, A
                 return report_denied(mgr, event_name, {false, "denied path"}, target);
         }
     }
+
+    // While scripts run unrestricted, every access of a script past the denied paths above is allowed.
+    const bool script = is_script_identity(mgr.current_plugin());
+    if (script && mgr.scripts_unrestricted())
+        return 0;
 
     // A create/delete event with no readable destination cannot be matched against a folder grant.
     if (is_create_delete_category(event_type) && permission_targets.empty())
@@ -3745,6 +3824,13 @@ int audit_plugin_event(PluginAuditManager& mgr, const std::string& event_name, A
             return 0;
         }
     }
+
+    // A script has no install state to hold a grant, so nothing is asked: the error says what lifts the restriction.
+    if (script)
+        return report_denied(mgr, event_name,
+                             {false, "Python scripts are restricted; a person can lift that in Preferences > AI features > "
+                                     "Python scripts"},
+                             targets.empty() ? std::string() : targets.front());
 
     PluginInstallState state;
     const bool have_install_state = PluginManager::instance().get_install_state(mgr.current_plugin(), state);
@@ -4128,6 +4214,8 @@ bool PluginAuditManager::request_permissions(const std::string& plugin_key, cons
     // sentinel gives the prompt a target even though thread creation exposes none.
     if (requested.threading && !state.permissions.threading)
         missing_buckets.push_back({AuditEventCategory::Threading, {kThreadPermissionTarget}});
+    if (requested.tools && !state.permissions.tools)
+        missing_buckets.push_back({AuditEventCategory::Tools, {kToolsPermissionTarget}});
 
     if (missing_buckets.empty())
         return true;
@@ -4243,6 +4331,31 @@ bool PluginAuditManager::request_permissions(const std::string& plugin_key, cons
     }
     PluginAuditDetail::discard_runtime_prompts_for(plugin_key);
     return false;
+}
+
+bool PluginAuditManager::request_tools_permission(const std::string& plugin_key)
+{
+    PluginDescriptor descriptor;
+    if (!PluginManager::instance().try_get_plugin_descriptor(plugin_key, descriptor) || descriptor.plugin_root.empty())
+        return false;
+
+    PluginInstallState     state;
+    InstallStateReadStatus state_status;
+    {
+        std::lock_guard<std::mutex> state_lock(install_state_mutex());
+        state_status = read_install_state_status(boost::filesystem::path(descriptor.plugin_root), state);
+    }
+    if (state_status == InstallStateReadStatus::Unreadable)
+        return false;
+    if (state.permissions.allows_tools())
+        return true;
+
+    // As decide_audited_event asks for an event no grant covers, and saves an inline or seam Yes; a
+    // queued prompt's Yes is saved by the drain.
+    const std::vector<std::string> keys{kToolsPermissionTarget};
+    return PluginAuditDetail::request_permission(AuditEventCategory::Tools, plugin_key, descriptor.name, kToolsPermissionTarget,
+                                                 /*by_event=*/false, keys) &&
+           PluginAuditDetail::persist_grant(plugin_key, AuditEventCategory::Tools, /*by_event=*/false, keys);
 }
 
 bool PluginAuditManager::is_create_delete_tree_grant(const std::string& target)

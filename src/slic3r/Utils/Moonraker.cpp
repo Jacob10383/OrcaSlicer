@@ -349,7 +349,7 @@ bool Moonraker::upload(PrintHostUpload upload_data, ProgressFn progress_fn, Erro
             return !cancel;
         };
         if (!start_box_print(*this, uploaded_path, box_mapping, error,
-                             [&] { return !proceed(false); }, [&] { return proceed(true); }, choices)) {
+                             [&] { return !proceed(false); }, [&] { return proceed(true); }, choices, plateindex)) {
             if (!print_cancelled)
                 error_fn(wxString::FromUTF8(error));
             return false;

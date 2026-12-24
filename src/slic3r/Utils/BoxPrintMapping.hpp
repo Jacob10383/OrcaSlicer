@@ -123,9 +123,10 @@ bool parse_box_print_mapping(const std::string& serialized, BoxPrintMapping& map
 // `cancelled` is polled between requests. `starting` runs just before the start
 // request; it returns false to cancel, and the start cannot be cancelled after.
 // `choices` go in the start request itself, so Orca starts the print instead of
-// Moonraker when there are any.
+// Moonraker when there are any. `plateindex` is the 1-based plate of an uploaded 3MF.
 bool start_box_print(const Moonraker& host, const std::string& filename, const std::string& serialized_mapping,
                      std::string& error, const std::function<bool()>& cancelled = {},
-                     const std::function<bool()>& starting = {}, const PrintStartChoices& choices = {});
+                     const std::function<bool()>& starting = {}, const PrintStartChoices& choices = {},
+                     const std::string& plateindex = {});
 
 } // namespace Slic3r

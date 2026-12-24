@@ -27,6 +27,10 @@ struct Response
     unsigned status = 0;
     json body;
     std::string error;
+    // Reply and curl message of a failed request, for PrintHost::format_error.
+    bool failed_request = false;
+    std::string text;
+    std::string detail;
 };
 
 // Moonraker supplies the URL, authentication and TLS settings. This layer adds
@@ -59,6 +63,9 @@ void on_response(Http& http, std::function<void(const Response&)> finished)
         .on_error([finished](std::string text, std::string detail, unsigned status) {
             Response response;
             response.status = status;
+            response.failed_request = true;
+            response.text = text;
+            response.detail = detail;
             response.error = "Moonraker request failed (HTTP " + std::to_string(status) + "): " + detail;
             const auto result = json::parse(text, nullptr, false);
             if (result.is_object() && result.contains("error"))
@@ -73,6 +80,8 @@ Response send(const Moonraker& host, const std::string& path, const json* body, 
     auto http = make_request(host, path, body, probe);
     on_response(http, [&response](const Response& result) { response = result; });
     http.perform_sync();
+    if (response.failed_request)
+        response.error = host.format_error(response.text, response.detail, response.status).utf8_string();
     return response;
 }
 
@@ -102,11 +111,13 @@ std::string start_script(const std::string& start_command, const PrintStartChoic
 }
 
 bool ordinary_start(const Moonraker& host, const std::string& filename, const std::string& quoted_filename,
-                    const PrintStartChoices& choices, std::string& error)
+                    const PrintStartChoices& choices, const std::string& plateindex, std::string& error)
 {
     if (!choices.empty())
         return script(host, start_script("SDCARD_PRINT_FILE FILENAME=" + quoted_filename, choices), error);
-    const json body = {{"filename", filename}};
+    json body = {{"filename", filename}};
+    if (!plateindex.empty())
+        body["plateindex"] = plateindex;
     json response;
     return request(host, "printer/print/start", &body, response, error);
 }
@@ -500,7 +511,8 @@ bool parse_box_print_mapping(const std::string& serialized, BoxPrintMapping& map
 
 bool start_box_print(const Moonraker& host, const std::string& filename, const std::string& serialized_mapping,
                      std::string& error, const std::function<bool()>& cancelled,
-                     const std::function<bool()>& starting, const PrintStartChoices& choices)
+                     const std::function<bool()>& starting, const PrintStartChoices& choices,
+                     const std::string& plateindex)
 {
     error.clear();
     auto is_cancelled = [&] {
@@ -539,7 +551,7 @@ bool start_box_print(const Moonraker& host, const std::string& filename, const s
             error = "This printer no longer supports the selected Box print mapping.";
             return false;
         }
-        return !start_cancelled() && ordinary_start(host, filename, quoted_filename, choices, error);
+        return !start_cancelled() && ordinary_start(host, filename, quoted_filename, choices, plateindex, error);
     }
     if (!script(host, "BOX_PRINT_INFO FILENAME=" + quoted_filename, error) || is_cancelled())
         return false;
@@ -554,7 +566,7 @@ bool start_box_print(const Moonraker& host, const std::string& filename, const s
         if (!tools.is_array())
             throw std::runtime_error("Invalid Box file tools.");
         if (tools.empty() && !selected)
-            return !start_cancelled() && ordinary_start(host, filename, quoted_filename, choices, error);
+            return !start_cancelled() && ordinary_start(host, filename, quoted_filename, choices, plateindex, error);
         std::set<int> used;
         for (const auto& tool : tools) {
             if (!valid_index(tool.at("tool"), 255) || !used.insert(tool.at("tool").get<int>()).second)
