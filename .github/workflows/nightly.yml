@@ -64,7 +64,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      KEEP_NIGHTLIES: 10
+      KEEP_NIGHTLIES: 3
     steps:
       - name: Checkout
         uses: actions/checkout@v7
