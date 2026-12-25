@@ -88,6 +88,8 @@ private:
     // Fetches the artifact into `artifact` unless an earlier run already did. Does not verify it.
     bool fetch_artifact(const boost::filesystem::path& download_dir,
                         const boost::filesystem::path& part, const boost::filesystem::path& artifact);
+    // Fetches the signature the install checks, so it needs no network once the user accepts.
+    bool fetch_signature(const boost::filesystem::path& artifact);
     // Verifies the file this run or an earlier one fetched. Any failure is this run's failure.
     bool check_artifact(const boost::filesystem::path& artifact);
     // Cleans up a file that failed verification: wrong bytes are dropped for the next

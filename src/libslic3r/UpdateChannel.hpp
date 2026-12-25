@@ -1,7 +1,7 @@
 #ifndef slic3r_UpdateChannel_hpp_
 #define slic3r_UpdateChannel_hpp_
 
-// Resolving an update from the release list served by check-version.orcaslicer.com.
+// Resolving an update from this fork's GitHub release list.
 //
 // Everything in here is pure: no network, no wx, no globals, no config access.
 // The caller decides which channel it wants and what the running install is;
@@ -53,6 +53,9 @@ struct UpdateAsset {
     std::string url;     // browser_download_url
     std::string digest;  // "sha256:<hex>", empty when the release list omits it
     int64_t     size = 0;
+    // The release also carries the signature the Windows helper checks. Releases older than
+    // this updater have none and open their page instead.
+    bool        has_signature = false;
 };
 
 struct UpdateCandidate {
@@ -87,7 +90,8 @@ bool can_install_in_app(const UpdateCandidate& candidate, InstallFlavour flavour
 
 // The channel a build belongs to, from its version string, for a build installed outside
 // the application and therefore carrying no recorded channel: a "-dev" version is a
-// pre-release build, "-rc"/"-beta"/"-alpha" is a pre-release, anything else stable.
+// pre-release build, as is a nightly, "-rc"/"-beta"/"-alpha" is a pre-release, anything
+// else stable.
 UpdateChannel channel_of_version(const std::string& version);
 
 // releases_json is the array returned by /latest (GitHub releases shape).

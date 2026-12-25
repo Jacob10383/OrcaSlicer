@@ -572,7 +572,7 @@ TEST_CASE("A leftover partial download that cannot be removed is not recorded fo
 
 TEST_CASE("A release download of the named asset from the OrcaSlicer repository is accepted", "[UpdateHandoff]")
 {
-    const std::string release = "https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v2.5.0/";
+    const std::string release = "https://github.com/Jacob10383/OrcaSlicer/releases/download/v2.5.0/";
     CHECK(is_release_download_url(release + kAsset, kAsset));
     CHECK_FALSE(is_release_download_url(release + "other.AppImage", kAsset));
     CHECK_FALSE(is_release_download_url(release + kAsset, ""));
@@ -580,13 +580,13 @@ TEST_CASE("A release download of the named asset from the OrcaSlicer repository 
 
 TEST_CASE("Release URLs that leave the release path or name another file are rejected", "[UpdateHandoff]")
 {
-    const std::string release = "https://github.com/OrcaSlicer/OrcaSlicer/releases/download/";
+    const std::string release = "https://github.com/Jacob10383/OrcaSlicer/releases/download/";
     const std::string asset   = kAsset;
     const std::string url     = GENERATE_COPY(as<std::string>{},
                                               "",
-                                              "http://github.com/OrcaSlicer/OrcaSlicer/releases/download/v2.5.0/" + asset,
+                                              "http://github.com/Jacob10383/OrcaSlicer/releases/download/v2.5.0/" + asset,
                                               "https://github.com/someone/OrcaSlicer/releases/download/v2.5.0/" + asset,
-                                              "https://example.com/https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v2.5.0/" + asset,
+                                              "https://example.com/https://github.com/Jacob10383/OrcaSlicer/releases/download/v2.5.0/" + asset,
                                               release + "../../../evil/x/releases/download/v1/" + asset,
                                               release + "../" + asset,
                                               release + "%2e%2e/" + asset,
@@ -599,6 +599,27 @@ TEST_CASE("Release URLs that leave the release path or name another file are rej
                                               release + "v2.5.0/",
                                               release + "v2.5.0/other.AppImage");
     CHECK_FALSE(is_release_download_url(url, asset));
+}
+
+TEST_CASE("Only the bytes the release key signed pass the signature check", "[UpdateHandoff]")
+{
+    // Signed with Sparkle's sign_update, from a key made for this test.
+    const std::string key       = "8szIjrZT/yKZr8hUsqHiJ5lg/pmYuhH4CvFCcI4Qyi8=";
+    const std::string signature = "IslIMjD+cjhyMxHkBWxJ70oJhJMqYwDEwxVjM59a3RwDNT/2F3P+A5sJn5c2X3bJqLoGTy01FEABxF5wXOtcAQ==\n";
+    ScopedTemporaryDir dir;
+    const std::string  file = (dir.path() / "installer.exe").string();
+    write_text(file, "update");
+
+    std::string error;
+    CHECK(verify_update_signature(file, signature, key, error));
+
+    CHECK_FALSE(verify_update_signature(file, "", key, error));
+    CHECK_FALSE(verify_update_signature(file, signature, "", error));
+    CHECK_FALSE(verify_update_signature(file, signature, "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=", error));
+    CHECK_FALSE(verify_update_signature((dir.path() / "missing.exe").string(), signature, key, error));
+
+    write_text(file, "updatf");
+    CHECK_FALSE(verify_update_signature(file, signature, key, error));
 }
 
 TEST_CASE("A second install lock on the same path is refused while the first is held", "[UpdateHandoff]")
@@ -683,7 +704,7 @@ TEST_CASE("The handoff round-trips through a cache directory with non-ASCII char
     written.version       = "2.5.0";
     written.version_label = "2.5.0";
     written.asset_name    = "app.AppImage";
-    written.url           = "https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v2.5.0/app.AppImage";
+    written.url           = "https://github.com/Jacob10383/OrcaSlicer/releases/download/v2.5.0/app.AppImage";
     written.digest        = kDigest;
     written.size          = kSize;
     written.flavour       = "linux_appimage";

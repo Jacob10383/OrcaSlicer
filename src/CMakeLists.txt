@@ -269,12 +269,10 @@ if (SLIC3R_GUI AND WIN32)
         target_compile_definitions(OrcaSlicerUpdater PRIVATE -DwxDEBUG_LEVEL=0)
     endif ()
 
-    # The publisher the downloaded artifact must be signed by: the Authenticode signer's
-    # display name. Empty disables the check with a warning, which is what a local build
-    # wants; version.inc refuses to configure with ORCA_RELEASE_BUILD=ON and an empty
-    # pin, so a build that ships installers always carries one.
+    # Updates on both platforms are signed with the same key, so the helper takes the one the
+    # macOS bundle carries. Without it the helper refuses to install anything.
     target_compile_definitions(OrcaSlicerUpdater PRIVATE
-        "ORCA_UPDATER_PUBLISHER=\"${ORCA_UPDATER_PUBLISHER}\"")
+        "ORCA_UPDATER_PUBLIC_KEY=\"${ORCA_SPARKLE_PUBLIC_KEY}\"")
 
     target_link_libraries(OrcaSlicerUpdater libslic3r boost_headeronly cereal::cereal ${wxWidgets_LIBRARIES} libcurl OpenSSL::SSL OpenSSL::Crypto)
     # libcurl's peer.c calls if_nametoindex, which lives in iphlpapi.
@@ -425,8 +423,9 @@ else ()
             endif ()
             math(EXPR _orca_version_rank
                 "${ORCA_VERSION_MAJOR} * 10000 + ${ORCA_VERSION_MINOR} * 100 + ${ORCA_VERSION_PATCH}")
-            # A suffix (-dev, -rc1, -beta, -alpha) makes it a prerelease.
-            if ("${SoftFever_VERSION}" MATCHES "-")
+            # A suffix (-dev, -rc1, -beta, -alpha) makes it a prerelease, except the one
+            # this fork's releases carry.
+            if ("${SoftFever_VERSION}" MATCHES "-" AND NOT "${SoftFever_VERSION}" MATCHES "-Jacobean[0-9]*$")
                 set(_orca_release_slot 0)
             else ()
                 set(_orca_release_slot 1000000000000)

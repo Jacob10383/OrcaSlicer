@@ -34,6 +34,13 @@ TEST_CASE("Prerelease identifiers sharing an alphabetic prefix compare by traili
     CHECK(Semver("2.6.0-rc18446744073709551616") > Semver("2.6.0-rc2"));
 }
 
+TEST_CASE("A fork nightly ranks below the fork release it leads up to", "[Semver]") {
+    CHECK(Semver("2.6.0-JacobeanNightly10") > Semver("2.6.0-JacobeanNightly9"));
+    CHECK(Semver("2.6.0-JacobeanNightly10") < Semver("2.6.0-Jacobean"));
+    CHECK(Semver("2.6.0-Jacobean2") > Semver("2.6.0-JacobeanNightly10"));
+    CHECK(Semver("2.6.0-JacobeanNightly1") > Semver("2.5.4-Jacobean2"));
+}
+
 TEST_CASE("Other prerelease identifiers compare lexically", "[Semver]") {
     // No trailing digits on one side, so there is no number to compare.
     CHECK(Semver("2.6.0-rc") < Semver("2.6.0-rc2"));

@@ -16,10 +16,8 @@ set(ORCA_VERSION_PATCH ${CMAKE_MATCH_3})
 
 set(SLIC3R_VERSION "02.08.01.55")
 
-# The updater's signing values. The helper refuses an artifact that is not signed by
-# the publisher it was built with, and accepts any trusted signer when that
-# value is empty with a warning in the log, which is what a local or unsigned artifact
-# build wants.
+# The updater's signing values. The helper installs nothing in a build without
+# ORCA_SPARKLE_PUBLIC_KEY, which is what a local build gets.
 #
 # The cache keeps a value between configures, so a tree that is rebuilt after a
 # publisher or timestamp was rotated or removed would otherwise bake in the
@@ -34,19 +32,17 @@ endmacro()
 
 orca_signing_pin(ORCA_UPDATER_SIG_KEY "Base64 encoded updater signature key (url or standard alphabet)")
 orca_signing_pin(ORCA_BUILD_TIMESTAMP "Build timestamp (UTC ISO-8601) used for the macOS bundle version")
-orca_signing_pin(ORCA_UPDATER_PUBLISHER "Expected Authenticode signer display name of update artifacts")
-orca_signing_pin(ORCA_SPARKLE_PUBLIC_KEY "EdDSA public key the macOS update feed is signed with")
+orca_signing_pin(ORCA_SPARKLE_PUBLIC_KEY "EdDSA public key updates are signed with")
 
 # The feed the macOS bundle advertises. The default is set first so the pin macro can
 # apply the same environment override as the other values.
-set(ORCA_SPARKLE_FEED_URL "https://check-version.orcaslicer.com/appcast.xml"
+set(ORCA_SPARKLE_FEED_URL "https://raw.githubusercontent.com/Jacob10383/OrcaSlicer/update-feed/appcast.xml"
     CACHE STRING "Sparkle feed URL")
 orca_signing_pin(ORCA_SPARKLE_FEED_URL "Sparkle feed URL")
 
 # A build that ships installers must carry the pins its platform needs: an empty pin
-# leaves the macOS feed unverifiable, or makes the helper accept an update signed by
-# anyone the OS trusts, and neither can be detected after the fact, because the empty
-# pin is what the binary carries. The build timestamp is a macOS-only pin: only the
+# leaves the build unable to verify, and so to install, any update, and that cannot be
+# fixed after the fact, because the empty pin is what the binary carries. The build timestamp is a macOS-only pin: only the
 # macOS bundle-version math reads it, so a Windows release build needs no timestamp.
 # The signature key is needed on every platform: without it the app sends update
 # checks unsigned, and a missing CI secret would ship unnoticed.
@@ -57,13 +53,9 @@ if (ORCA_RELEASE_BUILD)
         message(FATAL_ERROR "ORCA_RELEASE_BUILD needs ORCA_UPDATER_SIG_KEY. "
                             "Without it the app cannot sign update-check requests.")
     endif ()
-    if (WIN32 AND NOT ORCA_UPDATER_PUBLISHER)
-        message(FATAL_ERROR "ORCA_RELEASE_BUILD needs ORCA_UPDATER_PUBLISHER on Windows. "
-                            "Without it the updater helper accepts a download signed by any trusted signer.")
-    endif ()
-    if (APPLE AND NOT ORCA_SPARKLE_PUBLIC_KEY)
-        message(FATAL_ERROR "ORCA_RELEASE_BUILD needs ORCA_SPARKLE_PUBLIC_KEY on macOS. "
-                            "Without it the update feed cannot be verified.")
+    if ((APPLE OR WIN32) AND NOT ORCA_SPARKLE_PUBLIC_KEY)
+        message(FATAL_ERROR "ORCA_RELEASE_BUILD needs ORCA_SPARKLE_PUBLIC_KEY. "
+                            "Without it updates cannot be verified.")
     endif ()
     if (APPLE AND NOT ORCA_BUILD_TIMESTAMP)
         message(FATAL_ERROR "ORCA_RELEASE_BUILD needs ORCA_BUILD_TIMESTAMP on macOS. "

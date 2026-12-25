@@ -2,13 +2,16 @@
 
 #include "Semver.hpp"
 #include "UpdateHandoff.hpp"
+#include "libslic3r_version.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <exception>
 #include <locale>
 #include <string>
 
 #include <boost/algorithm/string/case_conv.hpp>
+#include <boost/algorithm/string/classification.hpp>
 #include <boost/algorithm/string/predicate.hpp>
 #include <boost/algorithm/string/trim.hpp>
 #include <nlohmann/json.hpp>
@@ -60,6 +63,18 @@ bool parse_tag_version(const std::string& tag, Semver& out)
         return false;
     out = *parsed;
     return true;
+}
+
+// This fork's stable releases are tagged v2.5.4-Jacobean, v2.5.4-Jacobean2 and so on, so a
+// version suffix alone does not make a release a prerelease here.
+bool is_stable_version(const Semver& version)
+{
+    if (version.prerelease() == nullptr)
+        return true;
+    const std::string fork   = "jacobean";
+    const std::string suffix = boost::algorithm::to_lower_copy(std::string(version.prerelease()), std::locale::classic());
+    return boost::algorithm::starts_with(suffix, fork) &&
+           boost::algorithm::all(suffix.substr(fork.size()), boost::algorithm::is_digit(std::locale::classic()));
 }
 
 bool asset_is_excluded(const std::string& name)
@@ -126,6 +141,11 @@ UpdateAsset pick_asset(const json& release, const std::string& version, InstallF
     auto assets = release.find("assets");
     if (assets == release.end() || !assets->is_array())
         return UpdateAsset();
+    const auto is_signed = [&assets](const std::string& name) {
+        return std::any_of(assets->begin(), assets->end(), [&name](const json& entry) {
+            return entry.is_object() && string_field(entry, "name") == name + kUpdateSignatureSuffix;
+        });
+    };
 
     for (const auto& entry : *assets) {
         if (!entry.is_object())
@@ -143,6 +163,7 @@ UpdateAsset pick_asset(const json& release, const std::string& version, InstallF
         asset.url    = string_field(entry, "browser_download_url");
         asset.digest = string_field(entry, "digest");
         asset.size   = integer_field(entry, "size");
+        asset.has_signature = is_signed(name);
         return asset;
     }
     return UpdateAsset();
@@ -161,6 +182,10 @@ std::string update_channel_key(UpdateChannel channel)
 
 UpdateChannel update_channel_from_key(const std::string& key)
 {
+    // Until the user picks a channel, a build follows the one it came from. This is worked out
+    // rather than saved, because stable and nightly builds share one config file.
+    if (key.empty())
+        return channel_of_version(SoftFever_VERSION);
     if (key == "prerelease")
         return UpdateChannel::PreRelease;
     return UpdateChannel::Stable;
@@ -243,15 +268,15 @@ bool can_install_in_app(const UpdateCandidate& candidate, InstallFlavour flavour
     // would be swept and fetched again on every start.
     return in_app_install_supported(flavour) && !candidate.asset.name.empty() && !candidate.asset.url.empty() &&
            has_sha256 && is_release_download_url(candidate.asset.url, candidate.asset.name) &&
-           candidate.asset.size > 0;
+           candidate.asset.size > 0 && (flavour != InstallFlavour::WindowsInstaller || candidate.asset.has_signature);
 }
 
 UpdateChannel channel_of_version(const std::string& version)
 {
-    // "-dev" first: 2.6.0-dev parses as a semver prerelease, but it is a nightly build,
-    // which follows the newest release of any kind rather than only the stable ones.
+    // 2.6.0-dev parses as a semver prerelease, but it is a nightly build, which follows the newest release of any kind rather than only the stable ones.
     const std::string lower = boost::algorithm::to_lower_copy(version, std::locale::classic());
-    if (boost::algorithm::contains(lower, "-dev") || boost::algorithm::contains(lower, "-rc") ||
+    if (boost::algorithm::contains(lower, "nightly") || boost::algorithm::contains(lower, "-dev") ||
+        boost::algorithm::contains(lower, "-rc") ||
         boost::algorithm::contains(lower, "-beta") || boost::algorithm::contains(lower, "-alpha"))
         return UpdateChannel::PreRelease;
     return UpdateChannel::Stable;
@@ -317,7 +342,7 @@ UpdateCandidate resolve_update(const std::string& releases_json,
         // Stable never offers a prerelease, whichever way the entry says so. The flag is one
         // checkbox on the release page and is often missed, while the version suffix is what
         // channel_of_version() reads everywhere else.
-        if (channel == UpdateChannel::Stable && (bool_field(entry, "prerelease") || parsed.prerelease() != nullptr))
+        if (channel == UpdateChannel::Stable && (bool_field(entry, "prerelease") || !is_stable_version(parsed)))
             continue;
         if (release == nullptr || parsed > best) {
             best    = parsed;

@@ -4,10 +4,56 @@
 
 #include "catch2/catch_test_macros.hpp"
 #include "libslic3r/UpdateChannel.hpp"
+#include "libslic3r_version.h"
 
 using namespace Slic3r;
 
 namespace {
+
+// What this fork publishes: numbered nightlies and stables that share a version suffix.
+const char* fork_releases_json()
+{
+    return R"JSON([
+        {
+            "tag_name": "v2.6.0-JacobeanNightly9",
+            "prerelease": true,
+            "assets": []
+        },
+        {
+            "tag_name": "v2.6.0-JacobeanNightly10",
+            "prerelease": true,
+            "assets": [
+                {
+                    "name": "OrcaSlicer_Windows_Installer_V2.6.0-JacobeanNightly10_x64.exe",
+                    "browser_download_url": "https://github.com/Jacob10383/OrcaSlicer/releases/download/v2.6.0-JacobeanNightly10/OrcaSlicer_Windows_Installer_V2.6.0-JacobeanNightly10_x64.exe",
+                    "digest": "sha256:10",
+                    "size": 10
+                },
+                {
+                    "name": "OrcaSlicer_Windows_Installer_V2.6.0-JacobeanNightly10_x64.exe.sig",
+                    "browser_download_url": "https://github.com/Jacob10383/OrcaSlicer/releases/download/v2.6.0-JacobeanNightly10/OrcaSlicer_Windows_Installer_V2.6.0-JacobeanNightly10_x64.exe.sig",
+                    "digest": "sha256:11",
+                    "size": 88
+                }
+            ]
+        },
+        {
+            "tag_name": "v2.5.4-Jacobean2",
+            "prerelease": false,
+            "assets": []
+        },
+        {
+            "tag_name": "v2.5.4-Jacobean",
+            "prerelease": false,
+            "assets": []
+        },
+        {
+            "tag_name": "Nightly-Rolling",
+            "prerelease": false,
+            "assets": []
+        }
+    ])JSON";
+}
 
 // Two stable releases plus the rolling nightly one, in the order the service
 // returns them: the picker must not simply take the first entry.
@@ -627,6 +673,8 @@ TEST_CASE("The channel of a version follows its suffix", "[UpdateChannel]")
     CHECK(channel_of_version("2.6.0-rc1") == UpdateChannel::PreRelease);
     CHECK(channel_of_version("2.6.0-beta") == UpdateChannel::PreRelease);
     CHECK(channel_of_version("2.6.0-alpha") == UpdateChannel::PreRelease);
+    CHECK(channel_of_version("2.6.0-JacobeanNightly1") == UpdateChannel::PreRelease);
+    CHECK(channel_of_version("2.6.0-Jacobean") == UpdateChannel::Stable);
     CHECK(channel_of_version("2.6.0") == UpdateChannel::Stable);
     CHECK(channel_of_version("") == UpdateChannel::Stable);
     CHECK(channel_of_version("garbage") == UpdateChannel::Stable);
@@ -777,7 +825,7 @@ TEST_CASE("A release asset without a digest is offered but cannot be installed i
     UpdateCandidate candidate = resolve_update(stable_release_without_digest_json(), UpdateChannel::Stable, "",
                                                "", "2.4.9", InstallFlavour::WindowsInstaller, "x86_64");
     candidate.asset.url =
-        "https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v2.5.0/OrcaSlicer_Windows_Installer_V2.5.0_x64.exe";
+        "https://github.com/Jacob10383/OrcaSlicer/releases/download/v2.5.0/OrcaSlicer_Windows_Installer_V2.5.0_x64.exe";
 
     CHECK(candidate.available);
     CHECK(candidate.reason == "no_digest");
@@ -805,8 +853,10 @@ TEST_CASE("Only a candidate with an asset, URL, digest and size is installed in-
     UpdateCandidate candidate = resolve_update(stable_releases_json(), UpdateChannel::Stable, "", "", "2.4.9",
                                                InstallFlavour::WindowsInstaller, "x86_64");
     candidate.asset.url =
-        "https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v2.5.0/OrcaSlicer_Windows_Installer_V2.5.0_x64.exe";
+        "https://github.com/Jacob10383/OrcaSlicer/releases/download/v2.5.0/OrcaSlicer_Windows_Installer_V2.5.0_x64.exe";
 
+    CHECK_FALSE(can_install_in_app(candidate, InstallFlavour::WindowsInstaller)); // the release has no .sig
+    candidate.asset.has_signature = true;
     CHECK(can_install_in_app(candidate, InstallFlavour::WindowsInstaller));
     CHECK_FALSE(can_install_in_app(candidate, InstallFlavour::Msix));
 }
@@ -818,9 +868,10 @@ TEST_CASE("An asset without a size is not installed in-app", "[UpdateChannel]")
     UpdateCandidate candidate;
     candidate.asset.name = "OrcaSlicer_Windows_Installer_V2.5.0_x64.exe";
     candidate.asset.url =
-        "https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v2.5.0/OrcaSlicer_Windows_Installer_V2.5.0_x64.exe";
+        "https://github.com/Jacob10383/OrcaSlicer/releases/download/v2.5.0/OrcaSlicer_Windows_Installer_V2.5.0_x64.exe";
     candidate.asset.digest = "sha256:2222";
     candidate.asset.size   = 0;
+    candidate.asset.has_signature = true;
 
     CHECK_FALSE(can_install_in_app(candidate, InstallFlavour::WindowsInstaller));
 
@@ -844,7 +895,7 @@ TEST_CASE("A candidate whose digest has no sha256 prefix is not installed in-app
     UpdateCandidate candidate;
     candidate.asset.name = "OrcaSlicer_Windows_Installer_V2.5.0_x64.exe";
     candidate.asset.url =
-        "https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v2.5.0/OrcaSlicer_Windows_Installer_V2.5.0_x64.exe";
+        "https://github.com/Jacob10383/OrcaSlicer/releases/download/v2.5.0/OrcaSlicer_Windows_Installer_V2.5.0_x64.exe";
     candidate.asset.digest = "sha512:2222";
     candidate.asset.size   = 200;
 
@@ -856,7 +907,7 @@ TEST_CASE("A candidate whose digest is a bare hex value is not installed in-app"
     UpdateCandidate candidate;
     candidate.asset.name = "OrcaSlicer_Windows_Installer_V2.5.0_x64.exe";
     candidate.asset.url =
-        "https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v2.5.0/OrcaSlicer_Windows_Installer_V2.5.0_x64.exe";
+        "https://github.com/Jacob10383/OrcaSlicer/releases/download/v2.5.0/OrcaSlicer_Windows_Installer_V2.5.0_x64.exe";
     candidate.asset.digest = "2222";
     candidate.asset.size   = 200;
 
@@ -868,7 +919,7 @@ TEST_CASE("A candidate whose sha256 digest is empty is not installed in-app", "[
     UpdateCandidate candidate;
     candidate.asset.name = "OrcaSlicer_Windows_Installer_V2.5.0_x64.exe";
     candidate.asset.url =
-        "https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v2.5.0/OrcaSlicer_Windows_Installer_V2.5.0_x64.exe";
+        "https://github.com/Jacob10383/OrcaSlicer/releases/download/v2.5.0/OrcaSlicer_Windows_Installer_V2.5.0_x64.exe";
     candidate.asset.digest = "sha256:";
     candidate.asset.size   = 200;
 
@@ -880,9 +931,10 @@ TEST_CASE("A candidate with an allowlisted URL and a sha256 digest is installed 
     UpdateCandidate candidate;
     candidate.asset.name = "OrcaSlicer_Windows_Installer_V2.5.0_x64.exe";
     candidate.asset.url =
-        "https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v2.5.0/OrcaSlicer_Windows_Installer_V2.5.0_x64.exe";
+        "https://github.com/Jacob10383/OrcaSlicer/releases/download/v2.5.0/OrcaSlicer_Windows_Installer_V2.5.0_x64.exe";
     candidate.asset.digest = "sha256:2222";
     candidate.asset.size   = 200;
+    candidate.asset.has_signature = true;
 
     CHECK(can_install_in_app(candidate, InstallFlavour::WindowsInstaller));
 }
@@ -893,9 +945,10 @@ TEST_CASE("An uppercase SHA256 digest prefix is installed in-app", "[UpdateChann
     UpdateCandidate candidate;
     candidate.asset.name = "OrcaSlicer_Windows_Installer_V2.5.0_x64.exe";
     candidate.asset.url =
-        "https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v2.5.0/OrcaSlicer_Windows_Installer_V2.5.0_x64.exe";
+        "https://github.com/Jacob10383/OrcaSlicer/releases/download/v2.5.0/OrcaSlicer_Windows_Installer_V2.5.0_x64.exe";
     candidate.asset.digest = "SHA256:2222";
     candidate.asset.size   = 200;
+    candidate.asset.has_signature = true;
 
     CHECK(can_install_in_app(candidate, InstallFlavour::WindowsInstaller));
 }
@@ -931,7 +984,7 @@ TEST_CASE("A Store install reads the stored channel as stable", "[UpdateChannel]
     CHECK(effective_update_channel("stable", InstallFlavour::Msix) == UpdateChannel::Stable);
     CHECK(effective_update_channel("prerelease", InstallFlavour::WindowsInstaller) == UpdateChannel::PreRelease);
     CHECK(effective_update_channel("stable", InstallFlavour::WindowsInstaller) == UpdateChannel::Stable);
-    CHECK(effective_update_channel("", InstallFlavour::LinuxAppImage) == UpdateChannel::Stable);
+    CHECK(effective_update_channel("", InstallFlavour::LinuxAppImage) == update_channel_from_key(""));
 }
 
 TEST_CASE("An AppImage update takes the main build over a discontinued _belt build", "[UpdateChannel]")
@@ -1051,7 +1104,8 @@ TEST_CASE("Channel and flavour keys round-trip through their strings", "[UpdateC
     CHECK(update_channel_key(UpdateChannel::PreRelease) == "prerelease");
     CHECK(update_channel_from_key("prerelease") == UpdateChannel::PreRelease);
     CHECK(update_channel_from_key("stable") == UpdateChannel::Stable);
-    CHECK(update_channel_from_key("") == UpdateChannel::Stable);
+    // Nothing picked yet: the build's own channel, which differs between stable and nightly builds.
+    CHECK(update_channel_from_key("") == channel_of_version(SoftFever_VERSION));
     CHECK(update_channel_from_key("unknown") == UpdateChannel::Stable);
 
     CHECK(install_flavour_key(InstallFlavour::WindowsInstaller) == "windows_installer");
@@ -1186,4 +1240,40 @@ TEST_CASE("Other reasons do not count as up to date", "[UpdateChannel]")
     CHECK_FALSE(reason_is_up_to_date("unreadable"));
     CHECK_FALSE(reason_is_up_to_date("channel_switch"));
     CHECK_FALSE(reason_is_up_to_date(""));
+}
+
+TEST_CASE("A nightly is offered the highest numbered nightly", "[UpdateChannel]")
+{
+    const UpdateCandidate candidate = resolve_update(fork_releases_json(), UpdateChannel::PreRelease, "", "",
+                                                     "2.6.0-JacobeanNightly9", InstallFlavour::WindowsInstaller, "x86_64");
+
+    CHECK(candidate.available);
+    CHECK(candidate.version == "2.6.0-JacobeanNightly10");
+    CHECK(candidate.asset.name == "OrcaSlicer_Windows_Installer_V2.6.0-JacobeanNightly10_x64.exe");
+    CHECK(can_install_in_app(candidate, InstallFlavour::WindowsInstaller));
+}
+
+TEST_CASE("The newest nightly is offered nothing", "[UpdateChannel]")
+{
+    CHECK_FALSE(resolve_update(fork_releases_json(), UpdateChannel::PreRelease, "", "", "2.6.0-JacobeanNightly10",
+                               InstallFlavour::WindowsInstaller, "x86_64").available);
+}
+
+TEST_CASE("Stable takes suffixed fork releases and never a nightly", "[UpdateChannel]")
+{
+    const UpdateCandidate candidate = resolve_update(fork_releases_json(), UpdateChannel::Stable, "", "",
+                                                     "2.5.4-Jacobean", InstallFlavour::WindowsInstaller, "x86_64");
+
+    CHECK(candidate.available);
+    CHECK(candidate.version == "2.5.4-Jacobean2");
+}
+
+TEST_CASE("A nightly without the prerelease flag is still kept from Stable", "[UpdateChannel]")
+{
+    const char* releases = R"JSON([{"tag_name": "v2.6.0-JacobeanNightly1", "prerelease": false, "assets": []}])JSON";
+    const UpdateCandidate candidate = resolve_update(releases, UpdateChannel::Stable, "", "", "2.5.4-Jacobean",
+                                                     InstallFlavour::WindowsInstaller, "x86_64");
+
+    CHECK_FALSE(candidate.available);
+    CHECK(candidate.reason == "no_release");
 }

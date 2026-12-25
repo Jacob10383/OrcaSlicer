@@ -456,6 +456,8 @@ wxBoxSizer *PreferencesDialog::create_item_combobox(wxString title, wxString too
     unsigned int current_index = 0;
 
     auto current_setting = app_config->get(param);
+    if (current_setting.empty() && param == "update_channel")
+        current_setting = update_channel_key(update_channel_from_key(current_setting));
     if (!current_setting.empty()) {
         auto compare  = [current_setting](std::string possible_setting) { return current_setting == possible_setting; };
         auto iterator = find_if(config_name_index.begin(), config_name_index.end(), compare);
@@ -477,7 +479,7 @@ wxBoxSizer *PreferencesDialog::create_item_combobox(wxString title, wxString too
         }
         const std::string& chosen = config_name_index[selection];
         // Picking the entry that is already in effect is not a change: it must not clear
-        // a skipped version. update_channel's empty value is the Stable entry.
+        // a skipped version. update_channel's empty value is the running build's channel.
         if (Ops::same_preference_text(param, app_config->get(param), chosen)) {
             e.Skip();
             return;

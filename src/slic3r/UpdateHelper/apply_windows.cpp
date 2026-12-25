@@ -10,21 +10,15 @@
     #endif
     #include <windows.h>
     #include <shellapi.h>
-    #include <softpub.h>
-    #include <wincrypt.h>
-    #include <wintrust.h>
     #include <tlhelp32.h>
-
-    #if defined(_MSC_VER)
-        #pragma comment(lib, "crypt32.lib")
-        #pragma comment(lib, "wintrust.lib")
-    #endif
 
     #include <wchar.h>
 
     #include <chrono>
     #include <cstdio>
     #include <cwchar>
+    #include <ios>
+    #include <iterator>
     #include <string>
     #include <thread>
     #include <vector>
@@ -32,6 +26,7 @@
     #include <boost/filesystem.hpp>
     #include <boost/log/trivial.hpp>
     #include <boost/nowide/convert.hpp>
+    #include <boost/nowide/fstream.hpp>
 
 #endif
 
@@ -50,115 +45,13 @@ fs::path to_path(const std::string& utf8)
     return fs::path(boost::nowide::widen(utf8));
 }
 
-// The display name of the certificate that signed the embedded PKCS#7 message.
-// Empty when the message or the certificate cannot be read.
-std::wstring signer_display_name(HCERTSTORE store, HCRYPTMSG message)
-{
-    DWORD signer_size = 0;
-    if (!::CryptMsgGetParam(message, CMSG_SIGNER_INFO_PARAM, 0, nullptr, &signer_size) || signer_size == 0)
-        return std::wstring();
-
-    std::vector<BYTE> buffer(signer_size);
-    if (!::CryptMsgGetParam(message, CMSG_SIGNER_INFO_PARAM, 0, buffer.data(), &signer_size))
-        return std::wstring();
-    const auto* signer = reinterpret_cast<const CMSG_SIGNER_INFO*>(buffer.data());
-
-    // CERT_FIND_SUBJECT_CERT keys on the issuer and serial number of the signer.
-    CERT_INFO cert_info;
-    ::ZeroMemory(&cert_info, sizeof(cert_info));
-    cert_info.Issuer       = signer->Issuer;
-    cert_info.SerialNumber = signer->SerialNumber;
-
-    PCCERT_CONTEXT cert = ::CertFindCertificateInStore(store, X509_ASN_ENCODING | PKCS_7_ASN_ENCODING, 0,
-                                                       CERT_FIND_SUBJECT_CERT, &cert_info, nullptr);
-    if (cert == nullptr)
-        return std::wstring();
-
-    const DWORD size = ::CertGetNameStringW(cert, CERT_NAME_SIMPLE_DISPLAY_TYPE, 0, nullptr, nullptr, 0);
-    std::wstring name;
-    if (size > 1) {
-        name.resize(static_cast<size_t>(size) - 1);
-        if (::CertGetNameStringW(cert, CERT_NAME_SIMPLE_DISPLAY_TYPE, 0, nullptr, name.data(), size) == 0)
-            name.clear();
-    }
-    ::CertFreeCertificateContext(cert);
-    return name;
-}
-
-// Checks that the downloaded installer carries a valid Authenticode signature
-// by the pinned publisher. An empty ORCA_UPDATER_PUBLISHER accepts any trusted
-// signer with a warning, which is what a local build wants.
+// Checks the installer against the signature the release publishes beside it. This fork's
+// installers carry no Authenticode signature, so that is not required here.
 bool verify_signature(const std::string& artifact_path, std::string& error)
 {
-    const std::wstring file = boost::nowide::widen(artifact_path);
-    if (file.empty()) {
-        error = "The installer path is not valid.";
-        return false;
-    }
-
-    WINTRUST_FILE_INFO file_info;
-    ::ZeroMemory(&file_info, sizeof(file_info));
-    file_info.cbStruct      = sizeof(file_info);
-    file_info.pcwszFilePath = file.c_str();
-
-    WINTRUST_DATA trust_data;
-    ::ZeroMemory(&trust_data, sizeof(trust_data));
-    trust_data.cbStruct            = sizeof(trust_data);
-    trust_data.dwUIChoice          = WTD_UI_NONE;
-    trust_data.fdwRevocationChecks = WTD_REVOKE_WHOLECHAIN;
-    trust_data.dwUnionChoice       = WTD_CHOICE_FILE;
-    trust_data.pFile               = &file_info;
-    trust_data.dwStateAction       = WTD_STATEACTION_VERIFY;
-
-    GUID       action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
-    const LONG status = ::WinVerifyTrust(nullptr, &action, &trust_data);
-
-    trust_data.dwStateAction = WTD_STATEACTION_CLOSE;
-    ::WinVerifyTrust(nullptr, &action, &trust_data);
-
-    // A revocation server that cannot be reached is not a bad installer; the
-    // signature and chain were already verified above.
-    const bool revocation_unreachable = status == CRYPT_E_REVOCATION_OFFLINE || status == CERT_E_REVOCATION_FAILURE;
-    if (status != ERROR_SUCCESS && !revocation_unreachable) {
-        char buffer[16] = { 0 };
-        std::snprintf(buffer, sizeof(buffer), "0x%08lX", static_cast<unsigned long>(status));
-        error = std::string("The installer's digital signature could not be verified (status ") + buffer +
-                "), so it was not run.";
-        return false;
-    }
-
-    // WinVerifyTrust accepts any trusted signer, so the signer identity is read
-    // from the embedded PKCS#7 message and compared with the pinned publisher.
-    const std::wstring expected = boost::nowide::widen(ORCA_UPDATER_PUBLISHER);
-    if (expected.empty()) {
-        BOOST_LOG_TRIVIAL(warning) << "The update publisher is not pinned in this build; any trusted signer is accepted.";
-        return true;
-    }
-
-    HCERTSTORE   store    = nullptr;
-    HCRYPTMSG    message  = nullptr;
-    DWORD        encoding = 0;
-    DWORD        content  = 0;
-    DWORD        format   = 0;
-    std::wstring actual;
-    if (::CryptQueryObject(CERT_QUERY_OBJECT_FILE, file.c_str(), CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED,
-                           CERT_QUERY_FORMAT_FLAG_BINARY, 0, &encoding, &content, &format, &store, &message, nullptr))
-        actual = signer_display_name(store, message);
-    if (message != nullptr)
-        ::CryptMsgClose(message);
-    if (store != nullptr)
-        ::CertCloseStore(store, 0);
-
-    if (actual.empty()) {
-        error = "The installer's signature could not be read, so it was not run.";
-        return false;
-    }
-    if (_wcsicmp(actual.c_str(), expected.c_str()) != 0) {
-        error = "The update is signed by \"" + boost::nowide::narrow(actual) + "\", not by " + ORCA_UPDATER_PUBLISHER +
-                ", so it was not run.";
-        return false;
-    }
-    return true;
+    boost::nowide::ifstream input(artifact_path + kUpdateSignatureSuffix, std::ios::binary);
+    const std::string       signature{ std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>() };
+    return verify_update_signature(artifact_path, signature, ORCA_UPDATER_PUBLIC_KEY, error);
 }
 
 // True when this user can write inside the install root. A tree in the user's

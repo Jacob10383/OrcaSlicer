@@ -215,8 +215,8 @@ void AppConfig::set_defaults()
             set("default_page", "0");
 
         // The legacy check_stable_update_only key is not migrated: it defaulted to false in every
-        // saved config, so it does not record a choice. An empty update_channel means Stable until
-        // the user picks a channel in Preferences.
+        // saved config, so it does not record a choice. An empty update_channel follows the
+        // running build until the user picks a channel in Preferences.
     }
     else {
 #ifdef _WIN32

@@ -883,7 +883,8 @@ if (SLIC3R_CAD)
 endif ()
 
 if(WIN32)
-    target_link_libraries(libslic3r PRIVATE Psapi.lib bcrypt.lib)
+    # crypt32 is OpenSSL's own dependency, which its CMake target does not name.
+    target_link_libraries(libslic3r PRIVATE Psapi.lib bcrypt.lib crypt32.lib)
 endif()
 
 if(SLIC3R_PROFILE)

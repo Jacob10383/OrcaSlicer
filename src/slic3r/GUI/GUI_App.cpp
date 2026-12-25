@@ -1896,20 +1896,15 @@ namespace {
     constexpr int POLL_INTERVAL_MS            = 50;   // Polling interval for state checks
     constexpr int MAX_YIELD_ITERATIONS        = 20;   // Maximum wxYield calls per drain cycle
 
-    // Page the update dialog opens for the Flatpak build.
-    constexpr const char* flathub_app_url = "https://flathub.org/apps/com.orcaslicer.OrcaSlicer";
-
     // Where an installation that cannot update in place gets the release: the Microsoft Store
-    // for the MSIX package, Flathub for the Flatpak, and the asset itself for a download-only
-    // install. An install without a verifiable asset falls back to the release page rather
+    // for the MSIX package and the asset itself for a download-only install. The Flatpak gets the
+    // release page, because Flathub only has upstream's build. An install without a verifiable asset falls back to the release page rather
     // than pointing at a URL the helper would refuse.
     void open_update_page(const UpdateCandidate& candidate)
     {
         const InstallFlavour flavour = current_install_flavour();
         if (is_running_in_msix())
             open_ms_store_product_page();
-        else if (flavour == InstallFlavour::Flatpak)
-            wxLaunchDefaultBrowser(from_u8(flathub_app_url));
         else if (is_download_only(flavour) && is_release_download_url(candidate.asset.url, candidate.asset.name))
             wxLaunchDefaultBrowser(from_u8(candidate.asset.url));
         else
@@ -7558,8 +7553,8 @@ void GUI_App::show_update_dialog()
     }
 
     if (answer == wxID_YES) {
-        // Store builds get updates from the Microsoft Store and Flatpak builds from
-        // Flathub. Download-only installs open the asset itself.
+        // Store builds get updates from the Microsoft Store and Flatpak builds from the
+        // release page. Download-only installs open the asset itself.
         if (install_in_app) {
             // A refused install leaves the candidate, its notification and its poll in place:
             // the release is still on offer, and the artifact may still finish downloading.
@@ -7585,7 +7580,7 @@ void GUI_App::notify_update_ready(bool verified)
 
     // Warning is the only level that does not fade: Important disappears after 20 s.
     // A flavour that cannot install in place is offered the same way: its dialog opens the
-    // Store, Flathub or the asset, and is the only place Skip this Version exists.
+    // Store, the release page or the asset, and is the only place Skip this Version exists.
     const bool        installable = verified && can_install_in_app(m_update_candidate, current_install_flavour());
     const std::string text        = installable
                                         ? format(_u8L("OrcaSlicer %1% is ready to install."), m_update_candidate.version_label)

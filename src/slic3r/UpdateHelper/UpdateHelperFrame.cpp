@@ -757,6 +757,31 @@ bool UpdateHelperFrame::fetch_artifact(const fs::path& download_dir, const fs::p
         fail(1, "The downloaded file is missing.");
         return false;
     }
+    return fetch_signature(artifact);
+}
+
+bool UpdateHelperFrame::fetch_signature(const fs::path& artifact)
+{
+    const fs::path            signature(artifact.string() + kUpdateSignatureSuffix);
+    boost::system::error_code ec;
+    if (fs::is_regular_file(signature, ec))
+        return true;
+
+    // Under another name until it is whole: the check above takes any file of this name.
+    const fs::path part(signature.string() + ".part");
+    fs::remove(part, ec);
+    const DownloadResult result = HttpDownloader().download(m_handoff.url + kUpdateSignatureSuffix, part.string(), nullptr,
+                                                            m_cancel_requested, 1024);
+    if (result.cancelled) {
+        finish(2, "Update cancelled.", false);
+        return false;
+    }
+    if (result.ok)
+        fs::rename(part, signature, ec);
+    if (!result.ok || ec) {
+        fail(1, "The signature of the update could not be downloaded: " + (result.ok ? ec.message() : result.error));
+        return false;
+    }
     return true;
 }
 

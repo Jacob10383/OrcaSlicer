@@ -11,6 +11,7 @@
 #include <ios>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -22,8 +23,10 @@
 #include <boost/nowide/cstdlib.hpp>
 #endif
 
+#include <boost/beast/core/detail/base64.hpp>
 #include <boost/filesystem.hpp>
 #include <nlohmann/json.hpp>
+#include <openssl/evp.h>
 
 #include "Utils.hpp"
 
@@ -164,6 +167,14 @@ bool read_file(const std::string& path, std::string& out)
         return false;
     out.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
     return true;
+}
+
+std::string decode_base64(const std::string& text)
+{
+    namespace base64 = boost::beast::detail::base64;
+    std::string decoded(base64::decoded_size(text.size()), '\0');
+    decoded.resize(base64::decode(decoded.data(), text.data(), text.size()).first);
+    return decoded;
 }
 
 bool write_file_atomic(const std::string& path, const std::string& payload)
@@ -408,6 +419,7 @@ DownloadPaths download_paths(const std::string& dir, const std::string& asset_na
     paths.marker   = (fs::path(dir) / (keep + ".part.digest")).string();
     paths.artifact = (fs::path(dir) / keep).string();
     paths.verified = (fs::path(dir) / (keep + ".part.verified")).string();
+    paths.signature = (fs::path(dir) / (keep + kUpdateSignatureSuffix)).string();
     return paths;
 }
 
@@ -499,6 +511,7 @@ DownloadPrep prepare_download_dir(const std::string& dir,
     if (!prep.complete) {
         own_names.push_back(artifact.filename().string());
         own_names.push_back(verified.filename().string());
+        own_names.push_back(fs::path(paths.signature).filename().string());
         // A file that could not be read is set aside for the next run; this sweep is that run.
         own_names.push_back(artifact.filename().string() + ".unreadable");
     }
@@ -534,11 +547,12 @@ void discard_download(const std::string& dir, const std::string& asset_name)
     remove_file(paths.artifact);
     remove_file(paths.verified);
     remove_file(paths.marker);
+    remove_file(paths.signature);
 }
 
 bool is_release_download_url(const std::string& url, const std::string& asset_name)
 {
-    static const std::string prefix = "https://github.com/OrcaSlicer/OrcaSlicer/releases/download/";
+    static const std::string prefix = "https://github.com/Jacob10383/OrcaSlicer/releases/download/";
     if (asset_name.empty() || url.compare(0, prefix.size(), prefix) != 0)
         return false;
 
@@ -551,6 +565,32 @@ bool is_release_download_url(const std::string& url, const std::string& asset_na
     const std::string tag  = rest.substr(0, slash);
     const std::string name = rest.substr(slash + 1);
     return name == asset_name && is_plain_path_segment(tag) && is_plain_path_segment(name);
+}
+
+bool verify_update_signature(const std::string& file, const std::string& signature_base64,
+                             const std::string& public_key_base64, std::string& error)
+{
+    const std::string key_bytes = decode_base64(public_key_base64);
+    if (key_bytes.size() != 32) {
+        error = "This build cannot check the signature of an update.";
+        return false;
+    }
+    const std::string signature = decode_base64(signature_base64);
+    std::string       data;
+    if (signature.size() != 64 || !read_file(file, data)) {
+        error = "The signature of the update could not be read.";
+        return false;
+    }
+
+    const auto bytes = [](const std::string& s) { return reinterpret_cast<const unsigned char*>(s.data()); };
+    const std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> key(
+        EVP_PKEY_new_raw_public_key(EVP_PKEY_ED25519, nullptr, bytes(key_bytes), key_bytes.size()), &EVP_PKEY_free);
+    const std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> ctx(EVP_MD_CTX_new(), &EVP_MD_CTX_free);
+    if (key && ctx && EVP_DigestVerifyInit(ctx.get(), nullptr, nullptr, nullptr, key.get()) == 1 &&
+        EVP_DigestVerify(ctx.get(), bytes(signature), signature.size(), bytes(data), data.size()) == 1)
+        return true;
+    error = "The signature of the update does not match, so it was not installed.";
+    return false;
 }
 
 std::string handoff_to_json(const UpdateHandoff& handoff)

@@ -304,6 +304,15 @@ compare_prerelease (char *x, char *y) {
   if (strcmp(x, "dev") != 0 && strcmp(y, "dev") == 0)
       return -1;
 
+  // Fork: a JacobeanNightly<N> comes before the Jacobean release of the same version,
+  // which the string comparison below would put the other way round.
+  const char *nightly = "JacobeanNightly", *release = "Jacobean";
+  const int xnightly = strncmp(x, nightly, strlen(nightly)) == 0, ynightly = strncmp(y, nightly, strlen(nightly)) == 0;
+  if (xnightly && !ynightly && strncmp(y, release, strlen(release)) == 0)
+      return -1;
+  if (ynightly && !xnightly && strncmp(x, release, strlen(release)) == 0)
+      return 1;
+
   lastx = x;
   lasty = y;
   xlen = strlen(x);

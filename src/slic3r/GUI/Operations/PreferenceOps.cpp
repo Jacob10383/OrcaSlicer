@@ -583,6 +583,7 @@ std::vector<Preference> build_table()
                                           {{"stable", L("Stable")}, {"prerelease", L("Pre-Release")}},
                                           {L("Choose which releases Orca Slicer offers as updates.")});
     update_channel.shown       = not_in_store_package;
+    update_channel.fallback    = update_channel_key(update_channel_from_key("")); // depends on the build
     // TRN %1% is the key of a setting of the Preferences dialog; the sentence says why a script may not change it.
     update_channel.refused = L(
         "%1%: changing the update channel checks for updates; an update already downloaded is ignored and removed later.");

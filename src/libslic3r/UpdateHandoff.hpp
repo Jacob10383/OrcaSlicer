@@ -120,6 +120,7 @@ struct DownloadPaths
     std::string marker;
     std::string artifact;
     std::string verified;
+    std::string signature;
 };
 
 // `asset_name` is a release asset name; anything path-like in it is dropped, and an empty
@@ -167,9 +168,18 @@ DownloadPrep prepare_download_dir(const std::string& dir,
 // prefetch may still be writing it.
 void discard_download(const std::string& dir, const std::string& asset_name);
 
-// Only https downloads of `asset_name` from the OrcaSlicer release page, at
+// Only https downloads of `asset_name` from this fork's release page, at
 // releases/download/<tag>/<asset_name>, are fetched and installed.
 bool is_release_download_url(const std::string& url, const std::string& asset_name);
+
+// A release publishes the signature of an installer beside it, under the installer's name
+// plus this suffix.
+constexpr const char* kUpdateSignatureSuffix = ".sig";
+
+// Checks a base64 Ed25519 signature over the file's bytes, the kind Sparkle verifies on macOS,
+// so one key covers both platforms. An empty key fails: such a build cannot check an update.
+bool verify_update_signature(const std::string& file, const std::string& signature_base64,
+                             const std::string& public_key_base64, std::string& error);
 
 std::string handoff_to_json(const UpdateHandoff& handoff);
 bool        handoff_from_json(const std::string& json, UpdateHandoff& out);
