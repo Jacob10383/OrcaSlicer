@@ -384,9 +384,9 @@ UpdateVersionDialog::UpdateVersionDialog(wxWindow *parent)
     });
 
     m_cb_stable_only = new CheckBox(this);
-    m_cb_stable_only->SetValue(wxGetApp().app_config->get_bool("check_stable_update_only"));
+    m_cb_stable_only->SetValue(wxGetApp().app_config->get_bool("stable_updates_only"));
     m_cb_stable_only->Bind(wxEVT_TOGGLEBUTTON, [this](wxCommandEvent& e) {
-        wxGetApp().app_config->set_bool("check_stable_update_only", m_cb_stable_only->GetValue());
+        wxGetApp().app_config->set_bool("stable_updates_only", m_cb_stable_only->GetValue());
         e.Skip();
     });
 

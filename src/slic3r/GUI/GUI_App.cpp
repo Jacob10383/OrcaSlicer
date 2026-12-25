@@ -3514,14 +3514,16 @@ bool GUI_App::on_init_inner()
 
 
                 dialog.SetExtendedMessage(extmsg);*/
-                std::string skip_version_str = this->app_config->get("app", "skip_version");
+                // Not upstream's skip_version, which nightly builds share: a skipped nightly would hide every stable.
+                std::string skip_version_str = this->app_config->get("app", "skip_stable_version");
                 bool skip_this_version = false;
                 if (!skip_version_str.empty()) {
                     BOOST_LOG_TRIVIAL(info) << "new version = " << version_info.version_str << ", skip version = " << skip_version_str;
-                    if (version_info.version_str <= skip_version_str) {
+                    const auto new_version = Semver::parse(version_info.version_str), skip_version = Semver::parse(skip_version_str);
+                    if (new_version && skip_version && *new_version <= *skip_version) {
                         skip_this_version = true;
                     } else {
-                        app_config->set("skip_version", "");
+                        app_config->set("skip_stable_version", "");
                         skip_this_version = false;
                     }
                 }
@@ -6628,7 +6630,7 @@ void maybe_attach_updater_signature(Http& http, const std::string& canonical_que
 void GUI_App::check_new_version_sf(bool show_tips, int by_user)
 {
     AppConfig* app_config = wxGetApp().app_config;
-    bool       check_stable_only = app_config->get_bool("check_stable_update_only");
+    bool       check_stable_only = app_config->get_bool("stable_updates_only");
     auto version_check_url = app_config->version_check_url();
 
     UpdaterQuery query{
@@ -6903,9 +6905,9 @@ void GUI_App::set_skip_version(bool skip)
 {
     BOOST_LOG_TRIVIAL(info) << "set_skip_version, skip = " << skip << ", version = " <<version_info.version_str;
     if (skip) {
-        app_config->set("skip_version", version_info.version_str);
+        app_config->set("skip_stable_version", version_info.version_str);
     }else {
-        app_config->set("skip_version", "");
+        app_config->set("skip_stable_version", "");
     }
 }
 
