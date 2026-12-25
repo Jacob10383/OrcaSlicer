@@ -83,17 +83,20 @@ The [wiki](https://www.orcaslicer.com/wiki) aims to provide a detailed explanati
 
 # Download
 
-🌙 **[Download the Latest Fork Build](https://github.com/Jacob10383/OrcaSlicer/releases/tag/Nightly-Rolling)**
+**[Download this fork](https://github.com/Jacob10383/OrcaSlicer/releases)**
 
-This fork's builds are published to the rolling `Nightly-Rolling` release. Download the installer or package for your platform below, or visit the [releases page](https://github.com/Jacob10383/OrcaSlicer/releases) for all assets.
+- **Stable**: the release marked **Latest**, built from an official OrcaSlicer release.
+- **Nightly**: the newest `JacobeanNightly` pre-release, built from upstream's development version.
+
+From 2.6 on, the Windows installer and Mac versions update themselves. Pick **Stable** or **Pre-Release** (nightlies) under Preferences > Update channel. Back up your settings before going from a nightly back to an older stable.
 
 # How to install
 
 ## Windows
 
-Download the **Windows Installer exe** for your CPU: [x64](https://github.com/Jacob10383/OrcaSlicer/releases/download/Nightly-Rolling/OrcaSlicer_Windows_Installer_x64_nightly.exe) or [ARM64](https://github.com/Jacob10383/OrcaSlicer/releases/download/Nightly-Rolling/OrcaSlicer_Windows_Installer_arm64_nightly.exe).
+Download the **Windows Installer exe** for your CPU (`x64` or `arm64`) from the [releases page](https://github.com/Jacob10383/OrcaSlicer/releases).
 
-- *Portable builds are also available on the [releases page](https://github.com/Jacob10383/OrcaSlicer/releases/tag/Nightly-Rolling).*
+- *Portable builds are also available there. They don't update themselves.*
     <details>
     <summary>Troubleshooting</summary>
 
@@ -106,9 +109,9 @@ Download the **Windows Installer exe** for your CPU: [x64](https://github.com/Ja
 
 ## Mac
 
-1. Download the [universal DMG](https://github.com/Jacob10383/OrcaSlicer/releases/download/Nightly-Rolling/OrcaSlicer_Mac_universal_nightly.dmg), which runs on both Apple Silicon and Intel Macs.
+1. Download the universal DMG from the [releases page](https://github.com/Jacob10383/OrcaSlicer/releases), which runs on both Apple Silicon and Intel Macs.
 2. Drag OrcaSlicer.app to Application folder.
-3. *If you want to run a build from a PR, you also need to follow the instructions below:*
+3. This fork is not notarized by Apple, so the first start needs one of these:
 
     <details>
     <summary>Quarantine</summary>
@@ -135,12 +138,12 @@ Download the **Windows Installer exe** for your CPU: [x64](https://github.com/Ja
 
 ### Flatpak
 
-Download this fork's Flatpak bundle for your CPU: [x86_64](https://github.com/Jacob10383/OrcaSlicer/releases/download/Nightly-Rolling/OrcaSlicer-Linux-flatpak_nightly_x86_64.flatpak) or [aarch64 (ARM64)](https://github.com/Jacob10383/OrcaSlicer/releases/download/Nightly-Rolling/OrcaSlicer-Linux-flatpak_nightly_aarch64.flatpak).
+Download this fork's Flatpak bundle for your CPU (`x86_64` or `aarch64`) from the [releases page](https://github.com/Jacob10383/OrcaSlicer/releases).
 
-Install the downloaded bundle from the command line (replace the filename for ARM64):
+Install the downloaded bundle from the command line (use the name of the file you downloaded):
 
 ```shell
-flatpak install --user ./OrcaSlicer-Linux-flatpak_nightly_x86_64.flatpak
+flatpak install --user ./OrcaSlicer-Linux-flatpak_*.flatpak
 flatpak run com.orcaslicer.OrcaSlicer
 ```
 
@@ -148,7 +151,7 @@ flatpak run com.orcaslicer.OrcaSlicer
 
 AppImages are published for both **x86_64** and **aarch64** (ARM64). Pick the file matching your CPU — the ARM64 build has `aarch64` in its name (e.g. `OrcaSlicer_Linux_AppImage_Ubuntu2404_aarch64_*.AppImage`).
 
- 1. Download the AppImage for your CPU: [x86_64](https://github.com/Jacob10383/OrcaSlicer/releases/download/Nightly-Rolling/OrcaSlicer_Linux_AppImage_Ubuntu2404_nightly.AppImage) or [aarch64 (ARM64)](https://github.com/Jacob10383/OrcaSlicer/releases/download/Nightly-Rolling/OrcaSlicer_Linux_AppImage_Ubuntu2404_aarch64_nightly.AppImage).
+ 1. Download the AppImage for your CPU from the [releases page](https://github.com/Jacob10383/OrcaSlicer/releases).
  2. Double click the downloaded file to run it.
 
  3. If you run into trouble executing it, try this command in the terminal:

@@ -2,9 +2,8 @@
 # Write the update metadata for a macOS DMG: the EdDSA signature Sparkle
 # verifies, and the build number it compares against.
 #
-# The worker that serves the Sparkle feed (orcaslicer_updater) reads this file
-# from the GitHub release and builds appcast.xml from it. Nothing here writes
-# the feed. The signature covers the DMG's exact bytes, so it is made here,
+# scripts/update_feed.sh reads this file from the GitHub release and builds
+# appcast.xml from it. Nothing here writes the feed. The signature covers the DMG's exact bytes, so it is made here,
 # where the DMG and the private key are.
 #
 # The Sparkle release that deps/deps-macos.cmake pins also ships

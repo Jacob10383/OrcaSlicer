@@ -1,0 +1,124 @@
+name: Nightly
+
+# Builds every change to main and publishes it as a numbered pre-release, which the updater offers
+# on the Pre-Release channel. It is separate from build_all.yml so that github.run_number, the
+# nightly's number, counts nothing but nightlies.
+
+on:
+  push:
+    branches:
+     - main
+    paths:
+     - 'deps/**'
+     - 'deps_src/**'
+     - 'cmake/**'
+     - 'src/**'
+     - '**/CMakeLists.txt'
+     - 'version.inc'
+     - 'localization/**'
+     - 'resources/**'
+     - ".github/workflows/build_*.yml"
+     - ".github/workflows/unit_tests*.yml"
+     - ".github/workflows/mcp_sweep.yml"
+     - 'build_linux.sh'
+     - 'build_win.bat'
+     - 'scripts/test_build_win.ps1'
+     - 'scripts/check_exception_throw_info.ps1'
+     - 'scripts/test_check_exception_throw_info.ps1'
+     - 'build_release_macos.sh'
+     - 'packaging/**'
+     - 'scripts/build_preset_cache.*'
+     - 'scripts/prune_cached_presets.ps1'
+     - 'scripts/test_prune_cached_presets.ps1'
+     - 'scripts/flatpak/**'
+     - 'scripts/msix/**'
+     - 'scripts/sign_windows.ps1'
+     - 'scripts/release_metadata.sh'
+     - 'scripts/check_macos_bundle.sh'
+     - 'scripts/run_unit_tests.sh'
+     - 'tests/**'
+     - ".github/workflows/nightly.yml"
+
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build
+    permissions:
+      actions: write
+      contents: write
+      id-token: write
+    uses: ./.github/workflows/build_all.yml
+    secrets: inherit
+
+  publish:
+    name: Publish
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    # Sparkle's signing tool only runs on macOS.
+    runs-on: macos-15
+    permissions:
+      actions: read     # download this run's artifacts
+      contents: write   # create the release and push the update-feed branch
+    concurrency: publish-nightly
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      KEEP_NIGHTLIES: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          lfs: 'false'
+
+      - name: Number the nightly
+        run: |
+          scripts/nightly_version.sh ${{ github.run_number }}
+          echo "TAG=v$(sed -n 's/^set(SoftFever_VERSION "\(.*\)")$/\1/p' version.inc)" >> "$GITHUB_ENV"
+
+      - name: Collect the packages
+        run: |
+          # Windows_V* (not Windows_*) keeps the MSIX Store package out.
+          gh run download "$GITHUB_RUN_ID" --dir artifacts \
+            -p 'OrcaSlicer_Windows_V*' \
+            -p 'OrcaSlicer_Mac_universal_*' \
+            -p 'OrcaSlicer_Linux_ubuntu_*' \
+            -p 'OrcaSlicer-Linux-flatpak_*'
+          mkdir upload
+          find artifacts -type f \( -name '*.dmg' -o -name '*.AppImage' -o -name '*.flatpak' \) -exec cp {} upload/ \;
+          find artifacts -type f -name '*Windows_Installer*.exe' -exec cp {} upload/ \;
+          for portable in artifacts/OrcaSlicer_Windows_*_portable; do
+            (cd "$portable" && zip -qr "$GITHUB_WORKSPACE/upload/$(basename "$portable").zip" .)
+          done
+          ls -lh upload
+          # The updater finds a package by the version in its name.
+          for package in Mac_universal_"${TAG/v/V}".dmg Installer_"${TAG/v/V}"_x64.exe Installer_"${TAG/v/V}"_arm64.exe; do
+            ls upload/*"$package"
+          done
+
+      - name: Sign the updates
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          key="$RUNNER_TEMP/update-key"
+          trap 'rm -f "$key"' EXIT
+          (umask 077; printf '%s' "$SPARKLE_PRIVATE_KEY" > "$key")
+          scripts/sign_updates.sh upload "$key"
+
+      # A draft until every file is up, so no installed copy sees half a release.
+      - name: Publish the release
+        run: |
+          gh release view "$TAG" > /dev/null 2>&1 ||
+            gh release create "$TAG" --draft --prerelease --target "$GITHUB_SHA" --title "${TAG#v}" \
+              --notes "Built from [\`${GITHUB_SHA:0:9}\`](https://github.com/$GH_REPO/commit/$GITHUB_SHA) of main."
+          gh release upload "$TAG" upload/* --clobber
+          gh release edit "$TAG" --draft=false
+
+      - name: Remove old nightlies
+        run: |
+          gh release list --limit 100 --json tagName,isDraft,createdAt \
+            --jq 'map(select((.tagName | contains("JacobeanNightly")) and (.isDraft | not))) | sort_by(.createdAt) | reverse | .['"$KEEP_NIGHTLIES"':][].tagName' |
+            while read -r old; do gh release delete "$old" --yes --cleanup-tag; done
+
+      - name: Update the macOS feed
+        run: scripts/update_feed.sh

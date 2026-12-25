@@ -26,17 +26,20 @@ A channel says which releases may be offered:
 
 | Channel | Release it resolves to | Skip is keyed by |
 |---|---|---|
-| Stable | the newest tag that is not a prerelease | version |
-| Pre-Release | the newest tag of any kind, alpha, beta, rc or final | version |
+| Stable | the newest tag that is not a prerelease; `v2.6.0-Jacobean` and `v2.6.0-Jacobean2` count as stable | version |
+| Pre-Release | the newest tag of any kind, which is normally the newest `v2.6.0-JacobeanNightly<n>` | version |
 
 `update_channel_from_key()` maps the stored string; anything unrecognised resolves to
-Stable, so a damaged configuration can only ever be more conservative.
+Stable, so a damaged configuration can only ever be more conservative. Nothing stored means
+the user has not picked a channel, and the build follows the one it came from: a nightly
+follows Pre-Release. That is worked out on every read rather than saved, because stable and
+nightly builds share one configuration file.
 
 The identity of a build is the **digest of the artifact it came from**, not its
 version string. The digest is recorded by the install itself and read on the next start.
 
 A release is offered even when it has no digest or no asset for this platform: the
-caller then opens the Store, Flathub or the release page instead of installing. A
+caller then opens the Store or the release page instead of installing. A
 release that cannot be installed is still news, and hiding it would leave the user
 on a stale build forever.
 
@@ -46,7 +49,7 @@ marked as a downgrade (`is_downgrade`): it is still offered, because that is wha
 switch asks for, but an automatic check never downloads it in the background, and the
 dialog says it is older than the installed version. A build installed
 outside the application carries no channel, so the channel is read from its version
-instead: `-dev`, `-rc`, `-beta` and `-alpha` are pre-release, the rest stable, and an
+instead: a nightly, `-dev`, `-rc`, `-beta` and `-alpha` are pre-release, the rest stable, and an
 unparseable version counts as stable. That inferred channel may only switch to a candidate that
 does not sort lower, and a version that cannot be compared takes no switch at all:
 otherwise a hand-installed `2.6.0-rc1` would be offered an older stable on a switch,
@@ -67,7 +70,7 @@ The flavour is decided once per run from filesystem and environment facts:
 | `windows_portable` | neither that file nor a build tree | direct download |
 | `macos_bundle` | running from `.app/Contents/MacOS`, writable volume | Sparkle |
 | `linux_appimage` | `$APPIMAGE` and `$APPDIR`, executable under `$APPDIR` | direct download |
-| `flatpak` | `/.flatpak-info` | Flathub page |
+| `flatpak` | `/.flatpak-info` | release page, as Flathub only has upstream's build |
 | `msix` | Windows package identity | Microsoft Store |
 | `other` | distro package, source build, build tree, read-only bundle | release page |
 
@@ -423,25 +426,30 @@ It also draws the update window, keeps Skip, and schedules its own checks.
 Nothing on macOS goes through the handoff, the cache, the locks, the records or the
 helper.
 
-What OrcaSlicer still owes Sparkle is the DMG's signature in the release metadata.
-When a release is published, a macOS job checks that the DMG on the release matches a
-successful `Build all` run of the tag's commit, mounts it, reads its `CFBundleVersion`,
-signs the DMG's bytes with the EdDSA key, and uploads `release-metadata.json` to the
-release. The updater worker (`orcaslicer_updater`) reads that file and builds
-`appcast.xml` in its Cloudflare KV store (`APPCAST_KV`), served at
-`https://check-version.orcaslicer.com/appcast.xml`. The worker takes the download
-URL, the short version and the prerelease channel from the release itself, and
-links the release page as the item's notes. A release that
-skipped that step ships a build that never sees an update, and the worker's hourly
-rebuild means the feed is up to an hour behind a release. Those are the failure modes
-this design adds, and the publish workflow must not miss the metadata upload.
+Sparkle also needs a feed. `scripts/release_metadata.sh` signs a release's DMG and leaves
+its signature and `CFBundleVersion` in `release-metadata.json` on the release.
+`scripts/update_appcast.py` turns the release list and those files into `appcast.xml`, which
+is the only file on the `update-feed` branch and is read through `raw.githubusercontent.com`.
+A release without that file is one macOS users are never offered.
+
+The bundle is sealed with an ad-hoc signature (`scripts/adhoc_sign_app.sh`), since this fork
+has no Developer ID certificate. Sparkle accepts the update on the EdDSA signature alone.
+
+## Publishing
+
+`nightly.yml` builds every change to `main`, numbers it with its own run number and publishes
+it once every build and test has passed. The release stays a draft until all of its files are
+up, so an installed copy never sees half of one. A stable release is published by hand from a
+`release/*` build, and `publish_release.yml` then signs it the same way. Only the newest nightlies are kept: GitHub
+lists 30 releases at a time, and old ones would push the stable release out of the list the
+updater reads.
 
 ## Trust
 
-Four checks stand between a downloaded file and the install on Windows, and none of them
+Three checks stand between a downloaded file and the install on Windows, and none of them
 depends on the user reading a dialog:
 
-1. **Origin.** Only `https://github.com/OrcaSlicer/OrcaSlicer/releases/download/`
+1. **Origin.** Only `https://github.com/Jacob10383/OrcaSlicer/releases/download/`
    URLs are fetched, and only in the exact form `<tag>/<asset name>` — no `..`, no
    query, no other segment. The downloader keeps curl from normalising the path and
    accepts redirects only to https.
@@ -449,31 +457,28 @@ depends on the user reading a dialog:
    downloaded bytes. This proves the transfer, not the listing. A body larger than the
    size the listing announces is dropped as it arrives, so it cannot fill the disk before
    that check runs.
-3. **Signature.** The installer must verify with Authenticode.
-4. **Publisher.** The signer must be *ours*: the Authenticode signer's display name.
-   The value is compiled in from the CI signing material, so the check names the
-   certificate that actually signs the release. An empty value disables it with a
-   warning, which is what a local or unsigned PR build wants and what a release build
-   must not have.
+3. **Signature.** The release publishes `<installer>.sig` beside the installer, an Ed25519
+   signature over its bytes made with the key that signs the macOS DMG. The helper checks it
+   against the public key compiled into it. A build without that key, such as a local one,
+   installs nothing, and a release without a `.sig` opens its page instead.
 
-Checks 3 and 4 together are what let a single click install the file without the user
+The signature is what lets a single click install the file without the user
 judging what it is.
 
 macOS gets the archive-integrity checks from Sparkle, by a different mechanism: the
 downloaded archive's EdDSA signature is checked against the key compiled into the
-bundle, and the downloaded bundle must satisfy the running bundle's designated
-requirement, which names the same Team ID. The archive is not hashed again; the
-signature covers it. The feed that names the archive is not signed, so the checks do
+bundle. The archive is not hashed again; the signature covers it. The feed that names the archive is not signed, so the checks do
 not authenticate which releases are offered or what their notes say; see Limits.
 
 A release build carries the pins it needs and cannot be configured without them:
 `ORCA_RELEASE_BUILD=ON` makes the configure fail when any platform has no updater
-signature key — without it the app cannot sign update-check requests — when Windows
-has no publisher, or macOS has no Sparkle public key or build timestamp (the timestamp
-is a macOS-only pin, because only the macOS bundle-version math reads it), or the
-Sparkle framework is not found, and every release build sets it.
+signature key — without it the app cannot sign update-check requests — when Windows or
+macOS has no Sparkle public key, or macOS has no build timestamp (a macOS-only pin,
+because only the macOS bundle-version math reads it), or the Sparkle framework is not
+found. Upstream's release builds set it. This fork's do not, because it has no update
+service to sign requests for; its public key is written in `build_orca.yml` instead.
 Each pin is read from the environment, which overrides the cached value whenever it is
-set — including set empty, which clears it — so a tree reconfigured after a publisher,
+set — including set empty, which clears it — so a tree reconfigured after a public key,
 signature key or timestamp was rotated or cleared cannot keep the old one. A developer
 tree that sets none of them keeps whatever its cache holds, which is what makes a local
 rebuild cheap.
@@ -520,14 +525,10 @@ rebuild cheap.
   feed can still withhold an update, or mislead about its availability or release
   notes. It can also re-offer any past validly signed DMG that still sorts newer
   than the installed build — for example a vulnerable older release — and Sparkle
-  accepts it because the archive signature is genuine. The external updater
-  worker (`orcaslicer_updater`) that builds the feed is therefore a trust root,
-  and its code is not in this repository.
-- The EdDSA key that signs a release's DMG is a repository secret, so any workflow in
-  this repository can use it. The job that signs a release is gated only by the
-  publisher allowlist and by a successful `Build all` run for the tag. Gating the key
-  itself needs a `release-signing` environment with required reviewers, and the key
-  stored there instead.
+  accepts it because the archive signature is genuine.
+- The EdDSA key that signs updates is a repository secret, so any workflow in this
+  repository can use it. Losing it means every user has to install one build by hand,
+  because installed copies only accept updates signed with it.
 - The macOS floor is the deployment target the build was configured with, not a number in
   this file: the bundle's `LSMinimumSystemVersion` follows `CMAKE_OSX_DEPLOYMENT_TARGET`,
   and CI builds with 10.15. Sparkle is pinned to 2.9.6 for that reason alone — 2.10 raised
@@ -589,7 +590,7 @@ unit-tested without the release credentials:
   the installed-apps list, and nothing else on that machine would say so.
 
 What none of them covers is the install itself: Sparkle's verification and bundle swap,
-and Authenticode on Windows, need the release certificate and the DMG signing key on a
+and the signature check on Windows, need the signing key on a
 job that a pull request can change. The interactive path has no check either: the
 directory page, its all-users confirmation and the UAC prompt need a desktop session,
 and the all-users tree needs an administrator's consent. `scripts/release_metadata.sh`

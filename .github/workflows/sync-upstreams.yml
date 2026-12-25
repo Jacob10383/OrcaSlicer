@@ -80,6 +80,6 @@ jobs:
           fi
 
           git push origin "HEAD:main"
-          gh workflow run build_all.yml \
+          gh workflow run nightly.yml \
             --repo "$GITHUB_REPOSITORY" \
             --ref "main"

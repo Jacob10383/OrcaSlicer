@@ -10,9 +10,8 @@ name: Publish to draft release
 # Microsoft Store and leaves the GitHub release alone (see the msstore job).
 #
 # Publishing that draft triggers this same workflow's release_metadata job, which
-# signs the release's macOS DMG and uploads release-metadata.json to the release.
-# The updater worker reads that file and builds Sparkle's feed from it. It has to
-# run after publication: the DMG's URL 404s while the release is a draft.
+# signs the release's macOS DMG and Windows installers and rebuilds the macOS feed. It
+# has to run after publication: the DMG's URL 404s while the release is a draft.
 #
 # Trigger: Actions tab -> "Publish to draft release" -> Run workflow, or the
 # release event when a maintainer publishes the draft.
@@ -269,13 +268,12 @@ jobs:
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file notes.new
           cat table.md
 
-  # Publishing made the DMG's URL resolve. The macOS DMG is signed here, with
-  # the EdDSA key, and release-metadata.json goes onto the release; the updater
-  # worker builds the Sparkle feed from it. A GitHub pre-release is tagged for
-  # the Sparkle prerelease channel by the worker, from the release's own flag.
+  # Publishing made the DMG's URL resolve. The DMG and the Windows installers are
+  # signed here, with the EdDSA key, and the macOS feed is rebuilt to offer them.
+  # nightly.yml does the same for the nightlies it publishes itself.
   release_metadata:
-    name: Sign the macOS DMG for the appcast
-    if: ${{ github.event_name == 'release' && github.event.release.tag_name != 'nightly-builds' }}
+    name: Sign the updates
+    if: ${{ github.event_name == 'release' && !contains(github.event.release.tag_name, 'Nightly') }}
     runs-on: macos-15
     # SPARKLE_PRIVATE_KEY is a repository secret, so any workflow in this repository can
     # use it; this job is gated only by the publisher check below and by the Build all run
@@ -339,7 +337,7 @@ jobs:
           set -euo pipefail
           mkdir -p dmgs built
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
-            --pattern 'OrcaSlicer_Mac_universal_*.dmg' --dir dmgs
+            --pattern 'OrcaSlicer_Mac_universal_*.dmg' --pattern '*Windows_Installer*.exe' --dir dmgs
           released=$(find dmgs -maxdepth 1 -name '*.dmg' -print -quit)
           if [ -z "$released" ]; then
             echo "::error::No macOS DMG attached to $TAG."
@@ -382,12 +380,17 @@ jobs:
           echo "KEY_FILE=$key_file" >> "$GITHUB_ENV"
 
       - name: Sign the DMG and write the metadata
-        run: scripts/release_metadata.sh dmgs release-metadata.json "$KEY_FILE"
+        run: scripts/sign_updates.sh dmgs "$KEY_FILE"
 
       - name: Upload the metadata to the release
         run: |
           set -euo pipefail
-          gh release upload "$TAG" release-metadata.json --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$TAG" dmgs/release-metadata.json dmgs/*.sig --repo "$GITHUB_REPOSITORY" --clobber
+
+      - name: Update the macOS feed
+        env:
+          GH_REPO: ${{ github.repository }}
+        run: scripts/update_feed.sh
 
       - name: Remove the signing key
         if: always()
