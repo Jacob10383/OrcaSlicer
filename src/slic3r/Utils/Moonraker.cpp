@@ -11,7 +11,6 @@
 #include <boost/property_tree/json_parser.hpp>
 #include <wx/string.h>
 #include <utility>
-#include <wx/arrstr.h>
 
 #include "PrintHost.hpp"
 #include "libslic3r/PrintConfig.hpp"
@@ -121,67 +120,6 @@ bool Moonraker::test(wxString &msg) const
     .perform_sync();
 
     return res;
-}
-
-bool Moonraker::get_storage(wxArrayString &storage_path, wxArrayString &storage_name) const
-{
-    //ORCA: GET /server/files/roots enumerates Moonraker's storage roots (default "gcodes" plus any
-    //      configured extras like "config", "logs", "timelapse"). Only roots with permissions
-    //      including "rw" or "rwd" can receive uploads; we filter to those so the UI dropdown only
-    //      offers usable destinations. The base class returns false (no per-host storage); returning
-    //      true here populates the storage picker in PrintHostDialogs's send-to-print dialog.
-    //      Failures (404 — older Moonraker, or a buddy-fork that doesn't implement the endpoint)
-    //      gracefully degrade to false so upload() falls back to the hardcoded "gcodes" default.
-    const char *name = get_name();
-    bool got_any = false;
-    auto url = make_url("server/files/roots");
-
-    BOOST_LOG_TRIVIAL(info) << boost::format("%1%: Enumerating storage roots at: %2%") % name % url;
-
-    auto http = Http::get(std::move(url));
-    set_auth(http);
-    http.on_error([&](std::string body, std::string error, unsigned status) {
-        //ORCA: /server/files/roots is optional in the Moonraker spec and absent on older versions
-        //      and slimmer shims (e.g. Prusa-Firmware-Buddy 0.8.x prusalink-shim returns 501). A
-        //      missing endpoint here is benign — upload() silently falls back to the hardcoded
-        //      "gcodes" root — so don't pollute the log at warning level for it. Other HTTP
-        //      errors still warn.
-        if (status == 404 || status == 501) {
-            BOOST_LOG_TRIVIAL(debug) << boost::format("%1%: /server/files/roots not implemented (HTTP %2%); upload() will fall back to the \"gcodes\" root.")
-                % name % status;
-        } else {
-            BOOST_LOG_TRIVIAL(warning) << boost::format("%1%: Could not enumerate roots: %2%, HTTP %3%, body: `%4%`")
-                % name % error % status % body;
-        }
-    })
-    .on_complete([&](std::string body, unsigned) {
-        BOOST_LOG_TRIVIAL(debug) << boost::format("%1%: /server/files/roots body: %2%") % name % body;
-        try {
-            std::stringstream ss(body);
-            pt::ptree ptree;
-            pt::read_json(ss, ptree);
-            const auto result_node = ptree.get_child_optional("result");
-            if (!result_node)
-                return;
-            for (const auto &child : *result_node) {
-                const std::string &root = child.second.get<std::string>("name", "");
-                const std::string &perms = child.second.get<std::string>("permissions", "");
-                if (root.empty() || perms.find('w') == std::string::npos)
-                    continue;
-                storage_path.Add(wxString::FromUTF8(root));
-                storage_name.Add(wxString::FromUTF8(root));
-                got_any = true;
-            }
-        } catch (const std::exception &ex) {
-            BOOST_LOG_TRIVIAL(warning) << boost::format("%1%: Could not parse roots: %2%") % name % ex.what();
-        }
-    })
-#ifdef WIN32
-    .ssl_revoke_best_effort(m_ssl_revoke_best_effort)
-#endif
-    .perform_sync();
-
-    return got_any;
 }
 
 bool Moonraker::upload(PrintHostUpload upload_data, ProgressFn progress_fn, ErrorFn error_fn, InfoFn info_fn) const

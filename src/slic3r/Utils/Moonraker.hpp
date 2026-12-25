@@ -44,12 +44,13 @@ public:
     bool test(wxString &curl_msg) const override;
     wxString get_test_ok_msg() const override;
     wxString get_test_failed_msg(wxString &msg) const override;
+    // No get_storage(): Moonraker only prints from gcodes, where uploads go without one. Offering its
+    // other folders let a new user send a print to config, which it lists first.
     bool upload(PrintHostUpload upload_data, ProgressFn progress_fn, ErrorFn error_fn, InfoFn info_fn) const override;
     bool has_auto_discovery() const override { return false; }
     bool can_test() const override { return true; }
     PrintHostPostUploadActions get_post_upload_actions() const override { return PrintHostPostUploadAction::StartPrint; }
     std::string get_host() const override { return m_host; }
-    bool get_storage(wxArrayString &storage_path, wxArrayString &storage_name) const override;
     const std::string& get_apikey() const { return m_apikey; }
     const std::string& get_cafile() const { return m_cafile; }
     // Authenticated request to this host. Box print mapping uses it for its JSON calls.
