@@ -108,9 +108,9 @@ jobs:
       # A draft until every file is up, so no installed copy sees half a release.
       - name: Publish the release
         run: |
+          scripts/nightly_notes.sh "$TAG" upload > notes.md
           gh release view "$TAG" > /dev/null 2>&1 ||
-            gh release create "$TAG" --draft --prerelease --target "$GITHUB_SHA" --title "${TAG#v}" \
-              --notes "Built from [\`${GITHUB_SHA:0:9}\`](https://github.com/$GH_REPO/commit/$GITHUB_SHA) of main."
+            gh release create "$TAG" --draft --prerelease --target "$GITHUB_SHA" --title "${TAG#v}" --notes-file notes.md
           gh release upload "$TAG" upload/* --clobber
           gh release edit "$TAG" --draft=false
 
