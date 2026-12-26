@@ -15,7 +15,7 @@ Nightly build of OrcaSlicer ${base%.0} with CFS support for K2 printers on [my c
 - Choose which slot each filament prints from when you send a print
 - Set a heat soak when you send a print
 
-**Opening it the first time:** Windows and macOS may warn you about the app.
+**Opening it the first time:** Windows and macOS may warn you because the app isn't signed.
 - **Windows:** click More info, then Run anyway.
 - **macOS:** try to open it once, then go to System Settings > Privacy & Security and click Open Anyway.
 
