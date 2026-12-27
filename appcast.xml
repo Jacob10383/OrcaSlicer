@@ -1,0 +1,26 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+  <channel>
+    <title>OrcaSlicer</title>
+    <item>
+      <title>2.6.0-JacobeanNightly2</title>
+      <pubDate>Sun, 27 Dec 2026 21:57:24 +0000</pubDate>
+      <sparkle:version>206000202612271408</sparkle:version>
+      <sparkle:shortVersionString>2.6.0-JacobeanNightly2</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>10.15</sparkle:minimumSystemVersion>
+      <sparkle:releaseNotesLink>https://github.com/Jacob10383/OrcaSlicer/releases/tag/v2.6.0-JacobeanNightly2</sparkle:releaseNotesLink>
+      <sparkle:channel>prerelease</sparkle:channel>
+      <enclosure url="https://github.com/Jacob10383/OrcaSlicer/releases/download/v2.6.0-JacobeanNightly2/OrcaSlicer_Mac_universal_V2.6.0-JacobeanNightly2.dmg" length="379650850" type="application/octet-stream" sparkle:edSignature="bPyoUCnNOd+CP3HbtliqTE1pYja019S0lu7ZEpiK8yxt6MXpJAGgc0qA/4K5UeBOQvFQKshbKAab9HmO1mC6DQ==" />
+    </item>
+    <item>
+      <title>2.6.0-JacobeanNightly1</title>
+      <pubDate>Sat, 26 Dec 2026 05:01:02 +0000</pubDate>
+      <sparkle:version>206000202612252008</sparkle:version>
+      <sparkle:shortVersionString>2.6.0-JacobeanNightly1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>10.15</sparkle:minimumSystemVersion>
+      <sparkle:releaseNotesLink>https://github.com/Jacob10383/OrcaSlicer/releases/tag/v2.6.0-JacobeanNightly1</sparkle:releaseNotesLink>
+      <sparkle:channel>prerelease</sparkle:channel>
+      <enclosure url="https://github.com/Jacob10383/OrcaSlicer/releases/download/v2.6.0-JacobeanNightly1/OrcaSlicer_Mac_universal_V2.6.0-JacobeanNightly1.dmg" length="380312676" type="application/octet-stream" sparkle:edSignature="Z24FG8ePOU16dZOpYVCZDecxVzZLRsN+A+/+/NYjYIlTcvnVahlSTaOoNEBQ8eqBuBFo3LCfCwbkEuW3LxKCDw==" />
+    </item>
+  </channel>
+</rss>
